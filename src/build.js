@@ -1,3 +1,4 @@
+import {asset} from './assets.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -66,11 +67,11 @@ export function finish(material,value,render,setting={},fabrics={}){
  }}
  material.bumpMap=setting.relief?material.map:null
  material.bumpScale=(setting.relief||0)*.005
- function load(t){let map=loader.load('./assets/'+textures[t]+'.jpg',render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
+ function load(t){let map=loader.load(asset(textures[t]+'.jpg'),render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
  material.needsUpdate=true
 }
 export function build(plan,design,walk,render,level=0,fabrics={}){
- const root=new T.Group(),mats={},ceil=new T.Group(),batches=new Map()
+ const root=new T.Group(),mats={},ceil=new T.Group(),batches=new Map(),stairBelow=new T.Group()
  let parent=root,section=root,height=plan.height,seed=41
  const rng=()=> (seed=seed*16807%2147483647)/2147483647
  root.add(ceil)
@@ -99,11 +100,14 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  function rod(a,b,r,k){let v=new T.Vector3(...b).sub(new T.Vector3(...a)),o=cyl(...a,r,v.length(),k);o.position.addScaledVector(v,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o}
  const brass='Hardware',oak='Cabinetry',top='Counters',linen='Upholstery',dark='#252522',white='#fffaf1',steel='#b4b4b2',brown='#855531',black='#383734'
  for(let [x,z,a,b,k] of plan.slabs)box((x+a)/2,-.08,(z+b)/2,a-x,.16,b-z,k==='Concrete'?'Garage & porch':k||'Flooring')
- for(let [name,,,,,l,t,r,u] of plan.rooms)if(/bath|laundry|powder/i.test(name))box((l+r)/2,.006,(t+u)/2,r-l,.012,u-t,'Bath flooring')
+ for(let [x,y,z,a,h,b,k] of plan.blocks||[])box((x+a)/2,(y+h)/2,(z+b)/2,a-x,h-y,b-z,k)
+ if(plan.tiles){
+ for(let [x,z,a,b] of plan.tiles)box((x+a)/2,.006,(z+b)/2,a-x,.012,b-z,'Bath flooring')
+ }else for(let [name,,,,,l,t,r,u] of plan.rooms)if(/bath|laundry|powder/i.test(name))box((l+r)/2,.006,(t+u)/2,r-l,.012,u-t,'Bath flooring')
  parent=ceil
  for(let [x,z,a,b,h=height] of plan.ceilings){
  box((x+a)/2,h+.09,(z+b)/2,a-x,.18,b-z,'Ceiling')
- if(h>height){
+ if(h>height&&!plan.rise){
  const cy=(h+height)/2
  for(let i of [x,a])box(i,cy,(z+b)/2,.12,h-height,b-z,'Walls')
  if(h<height+4){for(let j of [z,b])box((x+a)/2,cy,j,a-x,h-height,.12,'Walls')}
@@ -111,38 +115,53 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  }}
 
  parent=root
- for(let [wallIndex,[x,z,a,b,gaps=[],h=height,styleTag]] of plan.walls.entries()){
+ for(let [wallIndex,[x,z,a,b,gaps=[],h=height,styleTag,thickness=.375,base=0]] of plan.walls.entries()){
  let length=Math.hypot(a-x,b-z)
+ if(base)parent=ceil
  parent=group(x,0,z,-Math.atan2(b-z,a-x))
  function wall(l,r,y,t){if(r-l<.001||t<=y)return
- box((l+r)/2,(y+t)/2,0,r-l,t-y,.375,'Walls')
+ // Batch wall extensions with the ceiling so the cutaway reveals neighboring rooms.
+ if(!base&&plan.rise&&t>height&&y<height){
+ wall(l,r,y,height)
+ const original=parent
+ parent=ceil
+ parent=group(x,0,z,-Math.atan2(b-z,a-x))
+ wall(l,r,height,t)
+ parent=original
+ return
+ }
+ box((l+r)/2,(y+t)/2,0,r-l,t-y,thickness,'Walls')
  for(let side of [0,1]){
  let id=level+'-'+wallIndex+'-'+side
- if(design.accents?.[id])box((l+r)/2,(y+t)/2,(side?1:-1)*.191,r-l,t-y,.005,'accent:'+id)
+ if(design.accents?.[id])box((l+r)/2,(y+t)/2,(side?1:-1)*(thickness/2+.0035),r-l,t-y,.005,'accent:'+id)
  }
- if(!y)box((l+r)/2,.225,0,r-l,.45,.45,'Trim')
+ if(!y)box((l+r)/2,.225,0,r-l,.45,thickness+.075,'Trim')
  }
  if(styleTag==='clerestory'){
  let left=0
- for(let center of [3.85,10.16,16.35]){
- wall(left,center-2.5,10,19.5);wall(center-2.5,center+2.5,10,12);wall(center-2.5,center+2.5,18,19.5)
+ for(let center of gaps.length?gaps.map(([p])=>p-x):[3.85,10.16,16.35]){
+ wall(left,center-2.5,base||10,h);wall(center-2.5,center+2.5,base||10,12);wall(center-2.5,center+2.5,18,19.5)
  for(let j of [-2.5,0,2.5])box(center+j,15,0,.09,6,.18,dark)
  for(let j of [12,18])box(center,j,0,5,.09,.22,dark)
  left=center+2.5}
- wall(left,length,10,19.5);parent=root;continue}
+ wall(left,length,base||10,h);parent=root;continue}
  let last=0
- for(let [p,w,s,style] of gaps){
- let mid=p-(x===a?z:z===b?x:0),l=mid-w/2,r=mid+w/2,t=Math.min(h,8)
- wall(last,l,0,h);wall(l,r,t,h);wall(l,r,0,s)
+ for(let [p,w,s,style,head=8,swing] of gaps){
+ let mid=p-(x===a?z:z===b?x:0),l=mid-w/2,r=mid+w/2,t=Math.min(h,head)
+ wall(last,l,base,h);wall(l,r,t,h);wall(l,r,base,s)
  let k=s?'Window frames':'Trim'
  for(let j of [l,r])box(j,(t+s)/2,0,.105,t-s,.44,k)
  box(mid,t,0,w,.12,.44,k)
- if(s){box(mid,s,0,w,.13,.57,white);box(mid,t-1.65,0,w,.06,.11,'Window frames')
+ if(s){box(mid,s,0,w,.13,.57,white);box(mid,t-Math.min(1.65,(t-s)/2),0,w,.06,.11,'Window frames')
  for(let i=1;i<Math.round(w/2.6);i++)box(l+i*w/Math.round(w/2.6),(s+t)/2,0,.085,t-s,.15,'Window frames')}
  if(!s&&!style&&w>2&&w<3.6){
  for(let j of [l,r])box(j,(t-.2)/2,0,.215,t-.2,.485,'Trim',.015)
  box(mid,t-.12,0,w+.24,.24,.48,'Trim',.014)
- let saved=parent;let closet=plan.items.some(([kind,bx,bz])=>kind==='bed'&&Math.abs(bx-x-mid)<3&&bz-z>0&&bz-z<5&&z===b);parent=group(l+.1,0,0,closet?1.49:-1.545)
+ let saved=parent
+ if(swing!==0){
+ let closet=plan.items.some(([kind,bx,bz])=>kind==='bed'&&Math.abs(bx-x-mid)<3&&bz-z>0&&bz-z<5&&z===b);const right=Math.abs(swing)===2
+ parent=group(right?r-.1:l+.1,0,0,swing===undefined?(closet?1.49:-1.545):(right?Math.PI:0)+(right?1:-1)*Math.sign(swing)*1.545)
+ parent.scale.y=t/8
  box(w/2-.1,3.89,0,w-.22,7.72,.13,'Interior doors')
  for(let j of [-1,1]){
  for(let f of [1.61,4.46,6.77])for(let i of [-1,1]){
@@ -151,7 +170,7 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(xx+edge*ww/2,f,j*.09,.065,hh,.05,'Interior doors')
  box(xx,f+edge*hh/2,j*.09,ww,.065,.05,'Interior doors')}}
  ball(w-.45,3,j*.19,.104,.104,.11,'Door hardware')}
- parent=saved}
+ parent=saved}}
  if(style==='entry'){
  for(let i of [-1,1]){
  let X=mid+i*w/4
@@ -161,7 +180,7 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(mid+i*.17,3.48,-.18,.088,1.25,.12,dark)}
  }else if(style){box(mid,4,0,w,8,.14,style==='entry'?oak:white);for(let i=1;i<5;i++)box(mid,i*1.6,0,w,.035,.16,dark)}
  last=r}
- wall(last,length,0,h);parent=root
+ wall(last,length,base,h);parent=root
  }
  function plant(x,y,z,s=1){
  let save=parent;parent=group(x,y,z);parent.scale.setScalar(s)
@@ -223,6 +242,7 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  }
  function kitchen(){
  const south=plan.appliancePlacement==="south-start"
+ const topHeight=Math.min(10,height)
  // Range wall faces the island
  let save=parent;parent=group(6,0,0,-Math.PI/2)
  box(0,4,-.69,14,2,.13,'Backsplash')
@@ -235,9 +255,11 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(i*2,6.82,-.24,1.99,3.74,1.1,oak)
  box(i*2,4.92,.13,1.96,.04,.38,'Light')
  }
+ if(topHeight>9){
  box(0,9.31,-.19,14,1.38,1.25,oak)
  for(let i=-3;i<4;i++)panel(i*2,9.31,.51,2,1.34)
  box(0,9.81,.58,14,.15,.22,oak,.024);box(0,9.955,.58,14,.12,.39,oak,.016)
+ }else box(0,8.8,-.14,14,.4,1.42,oak)
  if(design['Range hood style']===1){box(0,7,.08,1.23,3.6,1.16,'Appliances',.045);cyl(0,5.45,.08,.72,.63,'Appliances',1.23)}
  else if(design['Range hood style']===2){box(0,6.83,-.21,2,3.74,1.22,oak);for(let j of [-1,1])panel(j*.5,6.83,.52,1,3.72,oak,-j)}
  else box(0,6.83,.08,2.03,3.74,1.85,'Range hood',.07);box(0,5.04,.12,2.49,.18,2,brass)
@@ -264,9 +286,11 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  else{box(5.33,4.18,1.31,.81,1.36,.04,dark);box(5.33,3.56,1.43,.82,.07,.28,steel)}
  
  if(south){
+ if(topHeight>9){
  box(6,9.35,.01,2.53,1.23,2.28,oak)
  for(let i of [-1,1])panel(6+i*.63,9.35,1.18,1.24,1.22,oak)
- box(4.69,4.99,0,.095,9.96,2.37,oak)
+ }else box(6,8.86,0,2.53,.28,2.28,oak)
+ box(4.69,topHeight/2,0,.095,topHeight,2.37,oak)
  }
  parent=rangeWall
  for(let i=0;i<3;i++){let x=-4.7+i*.54;cyl(x,3.43,.6,.23,.8-i*.12,'#e6d7bb');cyl(x,3.86-i*.06,.6,.24,.08,brown)}
@@ -361,16 +385,40 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(0,2.51,0,7,.19,2.65,oak);for(let i of [-1,1])box(i*2.72,1.2,0,1.43,2.4,2.6,oak)
  box(0,3.99,0,2.74,1.68,.15,dark);cyl(0,2.93,0,.1,.8,steel);plant(2.55,2.61,0,.52);stool(0,2.2,1.55)},
  laundry(){for(let i of [-1,1]){box(i*1.4,1.58,0,2.7,3.16,2.73,'Laundry appliances',.08);if(design['Laundry style']){box(i*1.4,3.18,.08,2.38,.07,2.12,dark,.03);box(i*1.4,3.4,-1.13,2.54,.44,.28,steel)}else{cyl(i*1.4,1.43,1.38,.93,.18,steel).rotation.x=Math.PI/2;cyl(i*1.4,1.43,1.49,.77,.12,dark).rotation.x=Math.PI/2}box(i*1.4,6,0,2.74,3,1.52,oak)}},
- stairs(){for(let i=0;i<17;i++){let h=(i+1)*11.33/17;box(i*.758+.38,h-.34,0,.765,.68,3.24,'Stair treads');if(i<13)cyl(i*.758+.38,h+1.56,-1.6,.034,3.12,'Stair railing')}
+ stairs(){
+ const stair=plan.stair||plan.stairBelow
+ if(stair){
+ const {run,width,turn,end,x,steps,lastSteps}=stair
+ const step=(plan.rise||stair.rise)/(steps+lastSteps),depth=run/steps,landing=end-x-run
+ for(let i=0;i<steps;i++){
+ const h=(i+1)*step,mid=(i+.5)*depth
+ box(mid,h-step/2,0,depth,step,width,'Stair treads')
+ for(let j=0;j<2;j++)cyl(mid+(j-.5)*depth/2,h+1.5,-width/2+.09,.036,3.1,'Stair railing')
+ }
+ rod([0,3.36,-width/2+.09],[run,steps*step+3.36,-width/2+.09],.095,brown)
+ box(run+landing/2,steps*step-.09,0,landing,.18,width,'Stair treads')
+ for(let i=0;i<10;i++)cyl(run+landing*i/10,steps*step+1.6,-width/2+.09,.036,3.2,'Stair railing')
+ rod([run,steps*step+3.2,-width/2+.09],[run+landing,steps*step+3.2,-width/2+.09],.095,brown)
+ for(let i=0;i<lastSteps;i++)box(run+landing/2,(steps+i+.5)*step,width/2+(i+.5)*turn/lastSteps,landing,step,turn/lastSteps,'Stair treads')
+ return
+ }
+ for(let i=0;i<17;i++){let h=(i+1)*11.33/17;box(i*.758+.38,h-.34,0,.765,.68,3.24,'Stair treads');if(i<13)cyl(i*.758+.38,h+1.56,-1.6,.034,3.12,'Stair railing')}
  box(13.36,11.24,0,1,.18,3.24,oak);
  box(-.035,15.42,0,.12,8.21,3.7,'Walls');box(6.47,10.76,1.77,13.12,1.45,.21,'Walls')
  box(6.47,10.76,-1.77,13.12,1.45,.21,'Walls')
  rod([0,3.45,-1.6],[9.7,11.97,-1.6],.092,brown)}
  }
- for(let [name,x,z,r=0,s=1] of plan.items){parent=group(x,0,z,r*Math.PI/2);if(name==='bed'&&plan.walls.some(([l,t,a,b,gaps])=>t===b&&gaps?.some(([p])=>Math.abs(p-x)<3&&z-t>0&&z-t<5))){parent.rotation.y=-Math.PI/2;parent.position.set(x+2.98,0,z+2.6)}parent.scale.setScalar(name==='plant'?s*.68:s);if(name==='shower'&&plan.height===9)tub();else items[name]();parent=root}
+ for(let [name,x,z,r=0,s=1] of plan.items){parent=group(x,0,z,r*Math.PI/2);if(!plan.tiles&&name==='bed'&&plan.walls.some(([l,t,a,b,gaps])=>t===b&&gaps?.some(([p])=>Math.abs(p-x)<3&&z-t>0&&z-t<5))){parent.rotation.y=-Math.PI/2;parent.position.set(x+2.98,0,z+2.6)}parent.scale.setScalar(name==='plant'?s*.68:s);if(name==='shower'&&(plan.tiles?level>0:plan.height===9))tub();else items[name]();parent=root}
+ if(plan.stairBelow){
+ const {x,z,width,rise}=plan.stairBelow
+ parent=stairBelow
+ parent=group(x,-rise,z+width/2)
+ items.stairs()
+ stairBelow.updateMatrixWorld()
+ }
  // Batch the static geometry by material to reduce the number of draw calls.
  root.updateMatrixWorld()
- root.remove(ceil);for(let g of [root,ceil]){
+ root.remove(ceil);for(let g of [root,ceil,stairBelow]){
  batches.clear()
  g.traverse(o=>{if(!o.isMesh)return
  let geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry
@@ -381,5 +429,6 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  for(let [m,list] of batches){let o=new T.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;g.add(o)}
  }
  root.add(ceil);ceil.visible=walk
- return {root,ceil,mats}
+ root.add(stairBelow);stairBelow.visible=!walk
+ return {root,ceil,mats,stairBelow}
 }

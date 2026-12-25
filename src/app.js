@@ -1,3 +1,6 @@
+import {stairHeight} from './stairs'
+import {asset} from './assets.js'
+import {bounds,mapSVG} from './plan'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
@@ -34,10 +37,10 @@ Object.assign(ao.configuration,{aoRadius:1.75,intensity:3.2,distanceFalloff:1,ga
 ao.setQualityMode('Medium');composer.addPass(ao);composer.addPass(new OutputPass());composer.addPass(new SMAAPass())
 function draw(){if(!document.body.classList.contains("rendering")&&!frame)frame=requestAnimationFrame(()=>{frame=null;if(mode!==2)composer.render()})}
 controls.addEventListener('change',draw)
-new HDRLoader().load('./assets/garden.hdr',t=>{t.mapping=T.EquirectangularReflectionMapping;env=t;scene.environment=t;light()})
+new HDRLoader().load(asset('garden.hdr'),t=>{t.mapping=T.EquirectangularReflectionMapping;env=t;scene.environment=t;light()})
 function light(brightness=design.brightness){
  let n=design.day,b=brightness/100
- scene.background=mode||!env?new T.Color(0xe6e3dc):env
+ scene.background=mode||!env?new T.Color(mode===1?0xabb9b6:0xe6e3dc):env
  scene.backgroundBlurriness=.045;scene.backgroundIntensity=[1.45,.66,.045][n]
  scene.environmentIntensity=[.6,.24,.06][n]*b
  renderer.toneMappingExposure=1.05
@@ -47,10 +50,25 @@ function light(brightness=design.brightness){
  sky.color.set([0xfffaf3,0xffddba,0xb4c7ff][n])
  for(const m of models)if(m.mats.Light)m.mats.Light.emissiveIntensity=design.lamps?2.4:0
  draw()}
-const rise=11.33
+let rise=11.33,overview=false,extent
 function floors(){
  model=models[level]
- models.forEach((m,i)=>{m.root.visible=!mode||i===level;m.ceil.visible=!mode;m.root.position.y=(i-level)*rise})
+ rise=home.floors[0].rise||11.33
+ extent=bounds(plan())
+ const [,top,,bottom]=extent
+ models.forEach((m,i)=>{
+ m.root.visible=!mode||overview||i===level
+ m.ceil.visible=!mode
+ m.stairBelow.visible=mode===1
+ m.root.position.set(0,(i-level)*rise,0)
+ if(overview&&i){
+ const [x,z,a,b]=bounds(home.floors[i])
+ m.root.position.set(extent[2]+8-x,0,(top+bottom-z-b)/2)
+ extent[2]=a+m.root.position.x
+ extent[1]=Math.min(extent[1],z+m.root.position.z)
+ extent[3]=Math.max(extent[3],b+m.root.position.z)
+ }
+ })
 }
 function rebuild(){
  for(let m of models){scene.remove(m.root);m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>{if(v.map?.userData.privateCopy)v.map.dispose();v.dispose()})}
@@ -73,17 +91,27 @@ function position(view){
  let [x,z,a,b]=Array.isArray(view)?view:home.views?.[level]?.[room]||here().slice(1,5)
  controls.enabled=mode===1
  model.ceil.visible=!mode
+ camera.near=mode===1?1.2:.08
  camera.fov=mobile()?80:63
  sun.target.position.set(x,1,z)
  if(mode===0){camera.position.set(x,5.1,z);angle=Math.atan2(x-a,z-b);pitch=-.125;face()}
  if(mode===1){
- let s=plan().slabs,l=Math.min(...s.map(r=>r[0])),r=Math.max(...s.map(r=>r[2])),t=Math.min(...s.map(r=>r[1])),u=Math.max(...s.map(r=>r[3])),span=Math.max(u-t,r-l)
- controls.target.set((l+r)/2,1,(t+u)/2);camera.position.copy(controls.target).add(new T.Vector3(.34,1,.55).multiplyScalar(span*(mobile()?1.55:1)));controls.update()
+ const [l,t,r,u]=extent
+ camera.fov=32
+ const aspect=$('scene').clientWidth/$('scene').clientHeight
+ const span=Math.max((r-l+(u-t)*.14)/aspect,u-t+(r-l)*.14)
+ const distance=span*.59/Math.tan(camera.fov*Math.PI/360)+7
+ camera.far=Math.max(300,distance*4)
+ sun.target.position.set((l+r)/2,1,(t+u)/2)
+ controls.target.set((l+r)/2,1,(t+u)/2)
+ controls.maxDistance=Math.max(145,distance*2)
+ camera.position.copy(controls.target).add(new T.Vector3(.035,1,.27).normalize().multiplyScalar(distance))
+ controls.update()
  }
  light();resize()}
 let studioVisible=!mobile()
 function studio(on){
- if(mode!==2)studioVisible=on
+ if(mode===0)studioVisible=on
  document.querySelector('aside').hidden=!on
  $('openStudio').hidden=on||mode===2
  document.body.classList.toggle('free',!on)
@@ -99,15 +127,22 @@ function clearFace(){
  if(target==='Accent wall')target='Walls'
  panel(tab)
 }
-function change(m=mode,l=level,r=room){
+function change(m=mode,l=level,r=room,all=false){
+ overview=m===1&&all&&home.floors.length>1
+ if(overview){l=0;r=0}
  if(l!==level||room!==r)clearFace()
  level=l
  room=r;mode=m;floors();$('picker').hidden=true
  $('reference')?.remove();document.body.classList.toggle('flat',m===2)
- studio(m!==2&&studioVisible)
+ studio(m===0&&studioVisible)
  $('shot').disabled=m===2
+ const switcher=$('levels')
+ switcher.hidden=!m||home.floors.length<2
+ const levels=home.floors.map((_,i)=>['Floor '+(i+1)])
+ if(m===1)levels.push(['All floors'])
+ segment('levels',levels,overview?home.floors.length:level,i=>change(mode,i,0,i===home.floors.length))
  segment('modes',[['Walkthrough',Footprints],['Dollhouse',Box],['Floor plan',Map]],mode,i=>change(i))
- html('room',icon(MapPin)+esc(mode?'Rooms':here()[0])+'<span>Floor '+(level+1)+'</span>'+icon(ChevronDown,16))
+ html('room',icon(MapPin)+esc(mode?'Rooms':here()[0])+(overview?'':'<span>Floor '+(level+1)+'</span>')+icon(ChevronDown,16))
  if(m===2)floorPlan()
  position();tools()}
 function floorPlan(){
@@ -125,14 +160,12 @@ function floorPlan(){
  }
  document.querySelector('main').append(button)
  }
- let s=plan().slabs,l=Math.min(...s.map(r=>r[0])),r=Math.max(...s.map(r=>r[2])),t=Math.min(...s.map(r=>r[1])),u=Math.max(...s.map(r=>r[3]))
- html('plan','<svg viewBox="'+[l-3,t-6,r-l+6,u-t+13].join(' ')+'">'+s.map(([x,z,a,b])=>'<rect x="'+x+'" y="'+z+'" width="'+(a-x)+'" height="'+(b-z)+'" fill="#fffefa"/>').join('')+plan().rooms.map(([name,,,,,x,z,a,b])=>'<g><rect x="'+x+'" y="'+z+'" width="'+(a-x)+'" height="'+(b-z)+'" fill="'+(name===here()[0]?'#c7d6c9':'transparent')+'"/><text text-anchor="middle" font-weight="700" font-size="'+Math.min(1.18,(a-x)*1.65/name.length)+'" x="'+(x+a)/2+'" y="'+(z+b)/2+'">'+esc(name)+'</text></g>').join('')+plan().walls.map(([x,z,a,b])=>'<path d="M'+x+' '+z+'L'+a+' '+b+'" stroke="#425149" stroke-width=".32"/>').join('')+'</svg>')
- document.querySelectorAll('#plan g').forEach((o,i)=>{
-  o.setAttribute('tabindex','0')
-  o.setAttribute('role','button')
-  o.onclick=()=>change(0,level,i)
-  o.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onclick()}}
- })}
+ html('plan',mapSVG(plan(),room,esc))
+ for(const el of $('plan').querySelectorAll('[data-room]')){
+ el.onclick=()=>change(0,level,Number(el.dataset.room))
+ el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick()}}
+ }
+}
 click('room',()=>{
  let p=$('picker');p.hidden=!p.hidden;p.innerHTML=home.floors.map((floor,i)=>'<div class="label">FLOOR '+(i+1)+'</div>'+floor.rooms.map(([s],j)=>'<button data-l="'+i+'" data-r="'+j+'">'+esc(s)+(i===level&&j===room?icon(Check):'')+'</button>').join('')).join('')
  p.querySelectorAll('button').forEach(o=>o.onclick=()=>change(mode===2&&+o.dataset.l!==level?2:0,+o.dataset.l,+o.dataset.r))
@@ -147,15 +180,25 @@ click('room',()=>{
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#room'))$('picker').hidden=true})
 function clearAt(x,z){
  const stair=home.floors[0].items.find(i=>i[0]==='stairs')
- if(stair&&home.floors.length>1&&x>=stair[1]&&x<=stair[1]+13.85&&Math.abs(z-stair[2])<=1.24)return true
+ const shape=home.floors[0].stair
+ if(shape&&home.floors.length>1){
+ const y=stairHeight(shape,rise,x,z)
+ if(y!==null){
+ const nearRail=z<shape.z+.22||x<shape.x+shape.run&&z>shape.z+shape.width-.22
+ const nearReturn=x>shape.end-.22||z>shape.z+shape.width&&x<shape.x+shape.run+.22
+ return !nearRail&&!nearReturn&&Math.abs(y-level*rise-(camera.position.y-5.1))<.5
+ }
+ if(Math.abs(camera.position.y-5.1)>.5)return false
+ }
+ if(!shape&&stair&&home.floors.length>1&&x>=stair[1]&&x<=stair[1]+13.85&&Math.abs(z-stair[2])<=1.24)return true
  if(!plan().slabs.some(([l,t,r,b])=>x>=l&&x<=r&&z>=t&&z<=b))return false
- return !plan().walls.some(([l,t,r,b,gaps=[],h,tag])=>{
- if(tag==='clerestory')return false
+ return !plan().walls.some(([l,t,r,b,gaps=[],h,tag,thickness,base])=>{
+ if(base||tag==='clerestory')return false
  let dx=r-l,dz=b-t,m=dx*dx+dz*dz
  if(!m)return false
  const p=T.MathUtils.clamp(((x-l)*dx+(z-t)*dz)/m,0,1)
  if(Math.hypot(x-l-p*dx,z-t-p*dz)>.46)return false
- return !gaps.some(([a,w,s,type])=>!s&&!type&&Math.abs((dx?x:z)-a)<w/2-.21)
+ return !gaps.some(([a,w,s,type])=>!s&&(!type||type==='entry')&&Math.abs((dx&&dz?p*Math.sqrt(m):dx?x:z)-a)<w/2-.21)
  })
 }
 function move(f,r){
@@ -165,21 +208,33 @@ function move(f,r){
  if(clearAt(x,pos.z))pos.x=x
  if(clearAt(pos.x,z))pos.z=z
  const stair=home.floors[0].items.find(i=>i[0]==='stairs')
- if(stair&&home.floors.length>1&&Math.abs(pos.z-stair[2])<=1.25&&pos.x>=stair[1]-.1&&pos.x<stair[1]+13.91){
- const t=T.MathUtils.clamp((pos.x-stair[1])/12.88,0,1)
- let next=t>.54?1:0
+ const shape=home.floors[0].stair
+ let y=shape?stairHeight(shape,rise,pos.x,pos.z):null
+ if(!shape&&stair&&Math.abs(pos.z-stair[2])<=1.25&&pos.x>=stair[1]-.1&&pos.x<stair[1]+13.91)
+ y=T.MathUtils.clamp((pos.x-stair[1])/12.88,0,1)*rise
+ if(y!==null&&home.floors.length>1){
+ const next=y>rise*.54?1:0
  if(next!==level){level=next;floors();room=0;clearFace()}
- pos.y=5.1+(t-level)*rise
+ pos.y=5.1+y-level*rise
  }else pos.y=5.1
  }
- let j=plan().rooms.findIndex(([n,a,b,c,d,l,t,r,u])=>pos.x>=l&&pos.x<=r&&pos.z>=t&&pos.z<=u)
+ let j=plan().rooms.findIndex(([n,a,b,c,d,l,t,r,u])=>{
+ const polygon=plan().outlines?.[n]
+ if(!polygon)return pos.x>=l&&pos.x<=r&&pos.z>=t&&pos.z<=u
+ let inside=false
+ for(let i=0,k=polygon.length-1;i<polygon.length;k=i++){
+ const [x,z]=polygon[i],[x2,z2]=polygon[k]
+ if((z>pos.z)!==(z2>pos.z)&&pos.x<x+(pos.z-z)*(x2-x)/(z2-z))inside=!inside
+ }
+ return inside
+ })
  if(j>=0&&room!==j){room=j;clearFace()}
  html('room',icon(MapPin)+esc(here()[0])+'<span>Floor '+(level+1)+'</span>'+icon(ChevronDown,16))
  draw()}
 function zoom(sign){if(mode===1){camera.position.sub(controls.target).multiplyScalar(sign>0?.85:1.15).add(controls.target);controls.update()}else{camera.fov=T.MathUtils.clamp(camera.fov-sign*5,30,95);camera.updateProjectionMatrix()}draw()}
 function tools(){
  html('tools','');$('tools').hidden=mode===2;if(mode===2)return
- for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Follow open doorways and walk up or down the stairs between floors.</p><p>Click a surface, choose a style, then pick a color. Matching surfaces update throughout the home. Click a wall for one face, or select Walls to paint all unaccented walls. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
+ for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Follow open doorways and walk up or down the stairs between floors.</p><p>Click a surface, choose a style, then pick a color. Matching surfaces update throughout the home. Click a wall for one face, or select Walls to paint all unaccented walls. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, use All floors to compare stories at the same scale. Select a floor to inspect it, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
  if(!t){$('tools').append(document.createElement('i'));continue}
  const el=document.createElement('button');el.title=t[1];el.innerHTML=icon(t[0],19);el.onclick=t[2];$('tools').append(el)}}
 const fixtureHit={'#30302b':'Pendants','#d3b791':'Pendants','#edeff1':'Mirror','#655b4e':'Upper panels','#a49c8e':'Upper panels'}
@@ -200,10 +255,10 @@ canvas.addEventListener('pointermove',e=>{
  if(drag||e.pointerType!=='mouse')return
  hoverTimer=setTimeout(()=>{
   const key=pick(e)?.object.material.name
-  const name=key?.startsWith('accent:')||key==='Walls'?'Wall':key==='Light'?'Lighting':fixtureHit[key]|| (options[key]?key:null)
+  const name=overview&&key?'Floor':key?.startsWith('accent:')||key==='Walls'?'Wall':key==='Light'?'Lighting':fixtureHit[key]|| (options[key]?key:null)
   if(!name)return
   const hint=$('hover'),box=canvas.getBoundingClientRect()
-  hint.textContent='Edit '+name.toLowerCase()
+  hint.textContent=overview?'Open floor':'Edit '+name.toLowerCase()
   hint.hidden=false
   hint.style.left=Math.min(e.clientX+14,box.width-hint.offsetWidth-8)+'px'
   hint.style.top=Math.max(6,e.clientY-box.top-42)+'px'
@@ -214,6 +269,12 @@ canvas.onpointermove=e=>{if(!drag||mode)return;angle=drag[2]+(e.clientX-drag[0])
 canvas.onpointerup=e=>{
  if(e.button===0&&drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){
  const hit=pick(e)
+ if(overview&&hit){
+ const index=models.findIndex(m=>m.root.getObjectById(hit.object.id))
+ if(index>=0)change(1,index,0)
+ drag=null
+ return
+ }
  let k=hit?.object.material.name
  if(k==='Walls'||k?.startsWith('accent:')){
   if(hit.object.parent!==model.root&&hit.object.parent!==model.ceil){
@@ -224,14 +285,15 @@ canvas.onpointerup=e=>{
  if(k?.startsWith('accent:')){selectedFace=k.slice(7);k='Accent wall'}
  if(k==='Walls'){
  const {x,z}=hit.point
- let nearest=.235
+ let nearest=.02
  selectedFace=null
- plan().walls.forEach(([l,t,r,u,gaps,h,tag],j)=>{
- if(tag||hit.point.y>(h||plan().height))return
+ plan().walls.forEach(([l,t,r,u,gaps,h,tag,thickness=.375,base=0],j)=>{
+ if(tag||hit.point.y<base||hit.point.y>(h||plan().height))return
  let dx=r-l,dz=u-t,length=Math.hypot(dx,dz)
  if(!length)return
  let offset=((x-l)*dx+(z-t)*dz)/length,dist=((z-t)*dx-(x-l)*dz)/length
- if(offset>=0&&offset<=length&&Math.abs(dist)<nearest){nearest=Math.abs(dist);selectedFace=level+'-'+j+'-'+(dist>0?1:0)}
+ const distanceToFace=Math.abs(Math.abs(dist)-thickness/2)
+ if(offset>=0&&offset<=length&&distanceToFace<nearest){nearest=distanceToFace;selectedFace=level+'-'+j+'-'+(dist>0?1:0)}
  })
  if(selectedFace)k='Accent wall'
  }
@@ -338,7 +400,7 @@ function adjust(patch){
  else set('settings',settings)
 }
 function sample(style,color){
- const image=style?'background-image:url(assets/'+textures[style]+'.jpg)':''
+ const image=style?'background-image:url('+asset(textures[style]+'.jpg')+')':''
  return '<span class="sample" style="background-color:'+color+';'+image+'"></span>'
 }
 function styleLabel(surface,style){
@@ -563,7 +625,7 @@ function review(){
    if(floor!==level)change(mode,floor,0)
    selectedFace=key
   }
-  if(mode===2)change(0)
+  if(mode===2||overview)change(0)
   studio(true)
   chooseSurface(faces.includes(key)?'Accent wall':key)
  })
@@ -593,8 +655,8 @@ function share(){
  if(password.length<12)return $('password').focus()
  $('make').disabled=true
  try{
- const {floors,name,views,angles,sync}=home
- const url=await shareURL({floors,name,views,angles,sync,concepts,design,copy:crypto.randomUUID()},password)
+ const {floors,name,views,angles,sync,startMode}=home
+ const url=await shareURL({floors,name,views,angles,sync,startMode,concepts,design,copy:crypto.randomUUID()},password)
  html('linkbox','<p>Copy the entire link. Some messaging apps shorten long links.</p><textarea id="url" class="outline" readonly></textarea><button id="copy" class="outline">Copy link</button>')
  $('url').value=url
  click('copy',async()=>{try{await navigator.clipboard.writeText(url);$('copy').textContent='Copied'}catch{$('url').select();$('copy').textContent='Use Copy on the selected link'}})
@@ -686,7 +748,8 @@ function init(data,asNew=false){
  concepts=(stored?.concepts||data.concepts||[]).map(c=>({name:String(c.name),design:normalize(c.design)}))
  html('project',home===demo?icon(Upload,16)+'<span>Open plan</span>':'<span>'+esc(home.name)+'</span>'+icon(ChevronDown,15))
  $('project').title=home===demo?'Open plan':home.name
- rebuild();change(0);panel(0);$('inside').scrollTop=0;persist(false);mountSync()
+ document.body.classList.toggle('sample',home===demo)
+ rebuild();change(data.startMode===1?1:0,0,0,!mobile());panel(0);$('inside').scrollTop=0;persist(false);mountSync()
 }
 $('file').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;e.target.value='';let before=home
@@ -699,9 +762,13 @@ $('file').onchange=async e=>{
  }else{init(incoming);close()}
  }catch{init(before);toast('Unable to open this .forma file');close()}}
 async function start(){
+ if(globalThis.formaProject)return init(globalThis.formaProject)
  if(location.hash.startsWith('#v1.')){init(demo);openShared();return}
  if(location.hostname==='127.0.0.1'||location.hostname==='localhost'){
- try{return init(await (await fetch('./model.json')).json())}catch(e){console.warn(e)}}
+ try{
+  const response=await fetch('./model.json',{cache:'no-store'})
+  if(response.ok)return init(await response.json())
+ }catch(e){console.warn(e);toast('Local project could not open. Check model.json.')}}
  let recent=null
  try{recent=JSON.parse(localStorage.getItem(localStorage.getItem(activeKey)))}catch{}
  if(recent?.floors){init(recent);return}

@@ -244,3 +244,22 @@ input::-webkit-color-swatch{border:1px solid #0001;border-radius:6px}
  #tools{bottom:7px;left:calc((100% - var(--panel) - var(--edge))/2)}
  #room{max-width:42%}
 }
+
+#levels{top:var(--edge);left:50%;transform:translateX(-50%);z-index:2;border-radius:13px;max-width:45%;overflow:auto}
+#plan g[data-room]:is(:hover,:focus) polygon{fill:#bcd2c3}
+body.flat #scene{visibility:hidden}
+body.flat #plan{padding:68px 12px 10px}
+body.sample #room::before{content:"Sample studio";font-size:12px;color:#52665b;border-right:1px solid var(--line);padding-right:10px}
+body:not(.free) #levels{left:calc((100% - var(--panel) - var(--edge))/2);top:calc(var(--edge) + 54px)}
+@media(max-width:1000px){
+ #levels button{padding:8px 10px}
+ #levels{top:calc(var(--edge) + 52px);max-width:95%}
+ body.flat #plan{padding-top:105px}
+}
+@media(max-width:760px){
+ body:not(.free) #levels{left:50%;top:calc(var(--edge) + 46px)}
+ body.sample #room span{display:none}
+ body.sample #room{gap:6px}
+ body.sample #room::before{padding-right:6px;font-size:11px}
+ body.flat #plan:has(~ #reference){padding-bottom:115px}
+}
