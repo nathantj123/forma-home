@@ -55,10 +55,10 @@ export function finish(material,value,render,setting={},fabrics={}){
  material.roughness=setting.roughness??material.userData.base
  const photo=fabrics[setting.photo]
  if(material.map?.userData.privateCopy)material.map.dispose()
- const map=photo?loader.load(photo,render):type&&Object.hasOwn(textures,type)?maps[type]??=load(type):null
+ const map=photo?load(photo):type&&Object.hasOwn(textures,type)?maps[type]??=load('./assets/'+textures[type]+'.jpg'):null
  material.map=map
  if(map){
- if(photo){map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.userData.privateCopy=true}
+ if(photo)map.userData.privateCopy=true
  if(setting.repeat||setting.angle){
  const next=photo?map:map.clone()
  next.userData.privateCopy=true;next.repeat.setScalar(setting.repeat||1);next.center.set(.5,.5);next.rotation=(setting.angle||0)*Math.PI/180
@@ -66,7 +66,14 @@ export function finish(material,value,render,setting={},fabrics={}){
  }}
  material.bumpMap=setting.relief?material.map:null
  material.bumpScale=(setting.relief||0)*.005
- function load(t){let map=loader.load('./assets/'+textures[t]+'.jpg',render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
+ function load(url){
+  const texture=loader.load(url,render)
+  texture.wrapS=texture.wrapT=T.RepeatWrapping
+  // Three.js clamps this to the GPU limit for grazing views of floors and walls.
+  texture.anisotropy=16
+  texture.colorSpace=T.SRGBColorSpace
+  return texture
+ }
  material.needsUpdate=true
 }
 export function build(plan,design,walk,render,level=0,fabrics={}){
