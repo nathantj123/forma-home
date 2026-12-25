@@ -11,7 +11,7 @@ import demo from './demo'
 const $=id=>document.getElementById(id),html=(id,h)=>$(id).innerHTML=h,click=(id,f)=>$(id).onclick=f
 const icon=(data,size=18)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+data.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')+'</svg>'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-let models=[],home=demo,level=0,room=0,mode=0,tab=0,target='Cabinetry',design=defaults(),model,history=[],future=[],saved=false,timer,cacheKey,angle,pitch,frame,env
+let selectedFace=null,models=[],home=demo,level=0,room=0,mode=0,tab=0,target='Cabinetry',design=defaults(),model,history=[],future=[],saved=false,timer,cacheKey,angle,pitch,frame,env
 const plan=()=>home.floors[level],here=()=>plan().rooms[room],mobile=()=>innerWidth<=760
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2600)}
 function modal(s,h){$('title').textContent=s;html('modal',h);document.querySelector('dialog').showModal()}
@@ -53,7 +53,7 @@ function floors(){
 }
 function rebuild(){
  for(let m of models){scene.remove(m.root);m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>v.dispose())}
- models=home.floors.map(p=>build(p,design,!mode,draw))
+ models=home.floors.map((p,i)=>build(p,design,!mode,draw,i))
  for(let m of models)scene.add(m.root)
  floors();light()}
 function resize(){
@@ -83,6 +83,7 @@ function segment(id,labels,index,fn){
  html(id,labels.map(([s,i],j)=>'<button title="'+s+'" class="'+(j===index?'active':'')+'">'+(i?icon(i,17):'')+s+'</button>').join(''))
  Array.from($(id).children).forEach((o,i)=>o.onclick=()=>fn(i))}
 function change(m=mode,l=level,r=room){
+ if(l!==level||room!==r){selectedFace=null;if(target==='Accent wall'){target='Walls';panel(tab)}}
  level=l
  room=r;mode=m;floors();$('picker').hidden=true
  $('reference')?.remove();document.body.classList.toggle('flat',m===2)
@@ -156,7 +157,22 @@ canvas.onpointermove=e=>{if(!drag||mode)return;angle=drag[2]+(e.clientX-drag[0])
 canvas.onpointerup=e=>{
  if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){
  let ray=new T.Raycaster(),b=canvas.getBoundingClientRect();ray.setFromCamera({x:e.clientX/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},camera)
- let k=ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible)?.object.material.name
+ let hit=ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible)
+ let k=hit?.object.material.name
+ if(k?.startsWith('accent:')){selectedFace=k.slice(7);k='Accent wall'}
+ if(k==='Walls'){
+ const {x,z}=hit.point
+ let nearest=.235
+ selectedFace=null
+ plan().walls.forEach(([l,t,r,u,gaps,h,tag],j)=>{
+ if(tag||hit.point.y>(h||plan().height))return
+ let dx=r-l,dz=u-t,length=Math.hypot(dx,dz)
+ if(!length)return
+ let offset=((x-l)*dx+(z-t)*dz)/length,dist=((z-t)*dx-(x-l)*dz)/length
+ if(offset>=0&&offset<=length&&Math.abs(dist)<nearest){nearest=Math.abs(dist);selectedFace=level+'-'+j+'-'+(dist>0?1:0)}
+ })
+ if(selectedFace)k='Accent wall'
+ }
  if(options[k]){target=k;panel(0);studio(true)}else if(k==='Light'){panel(1);studio(true)}else toast('Select a surface, or choose a finish in Design studio')}
  drag=null}
 canvas.onpointercancel=()=>drag=null
@@ -170,11 +186,20 @@ onkeydown=e=>{if(document.querySelector('dialog').open||['INPUT','SELECT'].inclu
 onkeyup=e=>keys.delete(e.key.toLowerCase());onblur=()=>keys.clear()
 function persist(){
  $('undo').disabled=!history.length;$('redo').disabled=!future.length
- try{localStorage.setItem(cacheKey,JSON.stringify(design))}catch{}}
+ try{
+ localStorage.setItem(cacheKey,JSON.stringify(snapshot()))
+ if(home!==demo)localStorage.setItem(activeKey,cacheKey)
+ saved=true
+ }catch{saved=false;toast('Browser storage unavailable. Download a backup.')}}
 function set(k,v){
+ if(k==='Accent wall'){
+ if(!selectedFace)return toast('Click a wall in the room first')
+ const accents={...design.accents}
+ if(v)accents[selectedFace]=v;else delete accents[selectedFace]
+ return set('accents',accents)}
  if(design[k]===v)return
  history.push({...design});future=[];design[k]=v
- if(fixtureChoices[k])rebuild()
+ if(fixtureChoices[k]||k==='accents')rebuild()
  else if(options[k]){for(let m of models)if(m.mats[k])finish(m.mats[k],v,draw);draw()}
  else light()
  persist();panel(tab)}
@@ -183,8 +208,11 @@ function dropdown(id,list,value){return '<div class="select"><select id="'+id+'"
 function panel(i){
  tab=i;segment('tabs',[['Finishes'],['Fixtures'],['Lighting']],tab,panel)
  if(!i){
- let list=Object.keys(options),value=design[target],current=value.split('|')
+ let list=Object.keys(options),value=materialValue(),current=value.split('|')
  html('inside','<label class="label" for="surface">Surface</label>'+dropdown('surface',list,list.indexOf(target))+'<div class="line label">Material <span>'+current[0]+'</span></div><div class="grid">'+options[target].map(v=>{let [s,c,t]=v.split('|');return '<button class="swatch '+(value===v?'picked':'')+'"><span class="sample" style="background-color:'+c+';'+(t?'background-image:url(assets/'+textures[t]+'.jpg)':'')+'"></span>'+s+'</button>'}).join('')+'</div><label class="color"><input id="custom" type="color" value="'+current[1]+'">Custom color'+icon(Pipette,16)+'</label><div class="split"><button id="inspire" class="outline">'+icon(ImagePlus)+'Match from an image</button></div>')
+ if(target==='Accent wall'){
+ $('surface').parentElement.insertAdjacentHTML('afterend',selectedFace?'<button class="row" id="clearAccent">Use default wall paint '+icon(RotateCcw,16)+'</button>':'<p>Click a wall in the model to select one face.</p>')
+ if(selectedFace)click('clearAccent',()=>set('Accent wall',null))}
  $('surface').onchange=e=>{target=e.target.value;panel(0)}
  document.querySelectorAll('.swatch').forEach((o,j)=>o.onclick=()=>set(target,options[target][j]))
  $('custom').onchange=e=>custom(e.target.value)
@@ -199,7 +227,8 @@ function panel(i){
  $('bright').oninput=e=>{$('percent').textContent=e.target.value}
  $('bright').onchange=e=>set('brightness',+e.target.value)
  click('lamps',()=>set('lamps',!design.lamps))}}
-function custom(c){set(target,'Custom|'+c+'|'+(design[target].split('|')[2]||''))}
+function materialValue(){return target==='Accent wall'?design.accents?.[selectedFace]||design.Walls:design[target]}
+function custom(c){set(target,'Custom|'+c+'|'+(materialValue().split('|')[2]||''))}
 $('photo').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;e.target.value=''
  try{let im=await createImageBitmap(f);modal('Match '+target.toLowerCase(),'<p>Click a color in your photo to apply it to this finish.</p><canvas id="sample"></canvas>')
@@ -207,26 +236,107 @@ $('photo').onchange=async e=>{
  c.onclick=e=>{let rgb=ctx.getImageData(e.offsetX*c.width/c.clientWidth,e.offsetY*c.height/c.clientHeight,1,1).data;custom('#'+Array.from(rgb.slice(0,3)).map(n=>n.toString(16).padStart(2,'0')).join(''));close()}
  }catch{toast('Choose a readable image file')}}
 function download(name,url){let a=document.createElement('a');a.href=url;a.download=name;a.click()}
-click('save',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify({...home,design})],{type:'application/json'}));download(home.name+'.forma',url);setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Design exported to your device')})
-click('project',()=>{if(home===demo)return $('file').click();modal('Projects','<button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Plans and inspiration photos stay on this device. Finish changes are saved in this browser. Save design downloads a copy with the layout and finishes.</p>');click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
-function init(data){
- if(!data.floors?.length||typeof data.name!=='string'||!data.floors.every(f=>f.rooms?.length&&f.slabs?.length&&f.walls&&f.items&&f.ceilings))throw Error()
- home=data;cacheKey='forma-v1-'+home.name;level=room=0;history=[];future=[];design=defaults()
- let styles=data.design||{};try{if(!data.design)styles=JSON.parse(localStorage.getItem(cacheKey)||'{}')}catch{}
- for(let k in design){
+click('save',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify(snapshot())],{type:'application/json'}));download(home.name+'.forma',url);setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Design exported to your device')})
+click('project',()=>{if(home===demo)return $('file').click();modal('Projects','<button class="row" id="shareProject">Share a snapshot '+icon(Share2)+'</button><button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Edits are saved in this browser. The Share option includes the layout and concepts. Save design downloads a copy with the layout and finishes.</p>');click('shareProject',share);click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
+import {shareURL,unlock} from './share'
+import {Share2,Layers,BookmarkPlus} from 'lucide'
+let concepts=[],activeKey='forma-recent-v3'
+const library=document.createElement('button')
+library.id='concepts';library.title='Saved concepts';library.innerHTML=icon(Layers)+'<span>Concepts</span>'
+$('save').before(library)
+$('save').title='Download project backup'
+function snapshot(){return {...home,design,concepts}}
+function share(){
+ modal('Share a snapshot','<p>Share the current design and saved concepts. The link contains an encrypted copy of the layout. It excludes original drawings and photos. Changes on each device stay separate.</p><label class="label" for="password">New passphrase · 12 characters minimum</label><input class="outline" type="password" autocomplete="new-password" id="password" minlength="12"><p>Use a unique passphrase. Send it separately. Anyone with both can open a copy, and links cannot be revoked.</p><button id="make" class="primary">Create private link</button><div id="linkbox"></div>')
+ click('make',async()=>{
+ let password=$('password').value
+ if(password.length<12)return $('password').focus()
+ $('make').disabled=true
+ try{
+ const {floors,name,views}=home
+ const url=await shareURL({floors,name,views,concepts,design,copy:crypto.randomUUID()},password)
+ html('linkbox','<p>Copy the entire link. Some messaging apps shorten long links.</p><textarea id="url" class="outline" readonly></textarea><button id="copy" class="outline">Copy link</button>')
+ $('url').value=url
+ click('copy',async()=>{try{await navigator.clipboard.writeText(url);$('copy').textContent='Copied'}catch{$('url').select();$('copy').textContent='Use Copy on the selected link'}})
+ }catch{html('linkbox','<p>Could not create a link. Download a backup instead.</p>')}
+ finally{if($('make'))$('make').disabled=false}
+ })}
+function openShared(){
+ const payload=location.hash.slice(4)
+ modal('Open shared home','<p>Enter the passphrase from the sender. Opening this snapshot saves a separate editable copy in this browser.</p><input type="password" id="pass" class="outline" placeholder="Passphrase"><p id="error"></p><button id="decrypt" class="primary">Open snapshot</button>')
+ click('decrypt',async()=>{
+ $('decrypt').disabled=true
+ try{let data=await unlock(payload,$('pass').value);init(data);close();window.history.replaceState(null,'',location.pathname)}
+ catch{if($('error'))$('error').textContent='Check the passphrase and make sure the full link was copied.'}
+ finally{if($('decrypt'))$('decrypt').disabled=false}
+ })
+ $('pass').onkeydown=e=>{if(e.key==='Enter')$('decrypt').click()}
+}
+function libraryDialog(){
+ modal('Design concepts','<p id="saveState">'+(saved?'Your current edits are saved in this browser.':'Use Save design for a backup.')+' Named concepts stay unchanged until you replace them.</p><div class="line"><input class="outline" id="name" placeholder="Concept name" maxlength="70"><button class="primary" id="add">'+icon(BookmarkPlus)+'Save</button></div><div id="versions"></div><div class="split"><button id="share" class="outline">'+icon(Share2)+'Share a snapshot</button><button id="backup" class="row">Download all designs '+icon(Download)+'</button></div>')
+ if(window.localGallery&&home!==demo){$('backup').insertAdjacentHTML('afterend','<button class="row" id="gallery">AI concept photos '+icon(Camera)+'</button>');click('gallery',()=>{modal('AI concept photos','<p>Static interpretations of the starting design. Use the 3D view to review edits and dimensions.</p>'+window.localGallery.map((url,i)=>'<p>'+(i?'Family room':'Kitchen')+'</p><img style="width:100%" src="'+url+'">').join(''))})}
+ click('backup',()=>{close();$('save').click()});click('share',share)
+ click('add',()=>{
+ let name=$('name').value.trim()||'Concept '+(concepts.length+1)
+ if(concepts.some(c=>c.name===name)){ $('saveState').textContent='Choose another name or replace the existing version below.';return}
+ concepts.push({name,design:structuredClone(design)})
+ persist();libraryDialog()})
+ $('name').onkeydown=e=>{if(e.key==='Enter')$('add').click()}
+ concepts.forEach((c,j)=>{
+ let item=document.createElement('div');item.className='version'
+ item.innerHTML='<strong>'+esc(c.name)+'</strong><div><button>Load</button><button>Replace</button><button>Delete</button></div>'
+ let [load,replace,remove]=item.querySelectorAll('button')
+ load.onclick=()=>{history.push(design);future=[];design=normalize(c.design);rebuild();panel(tab);persist();close();toast('Loaded '+c.name)}
+ replace.onclick=()=>{if(confirm('Replace “'+c.name+'” with your current design?')){c.design=structuredClone(design);persist();libraryDialog()}}
+ remove.onclick=()=>{if(confirm('Delete “'+c.name+'” from this browser?')){concepts.splice(j,1);persist();libraryDialog()}}
+ $('versions').append(item)})
+}
+library.onclick=libraryDialog
+function normalize(styles={}){
+ const out=defaults()
+ for(let k in out){
  let v=styles[k]
- if(typeof v!==typeof design[k])continue;if(fixtureChoices[k]&&(!Number.isInteger(v)||!fixtureChoices[k][v]))continue
+ if(typeof v!==typeof out[k])continue
+ if(fixtureChoices[k]&&(!Number.isInteger(v)||!fixtureChoices[k][v]))continue
  if(options[k]&&!options[k].includes(v)&&!/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(v))continue
- design[k]=v}
- html('project',home===demo?icon(Upload,16)+'Open plan'+icon(ChevronDown,14):esc(home.name)+icon(ChevronDown,15));rebuild();change(0);panel(0);persist()}
-$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value='';let before=home
- try{init(JSON.parse(await f.text()));close()}catch{init(before);toast('Unable to open this .forma file');close()}}
+ out[k]=v}
+ if(styles.accents)out.accents=Object.fromEntries(Object.entries(styles.accents).filter(([id,c])=>/^\d+-\d+-[01]$/.test(id)&&typeof c==='string'&&(/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(c)||options.Walls.includes(c))))
+ return out
+}
+function init(data,asNew=false){
+ if(!data.floors?.length||typeof data.name!=='string'||!data.floors.every(f=>f.rooms?.length&&f.slabs?.length&&f.walls&&f.items&&f.ceilings))throw Error()
+ home=data
+ if(asNew)home.copy=crypto.randomUUID()
+ cacheKey='forma-v3-'+(home.copy||home.name)
+ let stored
+ try{stored=JSON.parse(localStorage.getItem(cacheKey))}catch{}
+ level=room=0;history=[];future=[];target='Cabinetry';selectedFace=null
+ design=normalize(stored?.design||data.design)
+ concepts=(stored?.concepts||data.concepts||[]).map(c=>({name:String(c.name),design:normalize(c.design)}))
+ html('project',home===demo?icon(Upload,16)+'Open plan'+icon(ChevronDown,14):esc(home.name)+icon(ChevronDown,15))
+ rebuild();change(0);panel(0);persist()
+}
+$('file').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return;e.target.value='';let before=home
+ try{
+ const incoming=JSON.parse(await f.text())
+ let prior=null;try{prior=localStorage.getItem('forma-v3-'+(incoming.copy||incoming.name))}catch{}
+ if(prior){
+ modal('Saved project found','<p>Resume your edits on this device or open the imported version as a separate copy.</p><button id="resume" class="row">Resume saved edits</button><button id="separate" class="row">Import as new copy</button>')
+ click('resume',()=>{init(incoming);close()});click('separate',()=>{init(incoming,true);close()})
+ }else{init(incoming);close()}
+ }catch{init(before);toast('Unable to open this .forma file');close()}}
 async function start(){
+ if(location.hash.startsWith('#v1.')){init(demo);openShared();return}
  if(location.hostname==='127.0.0.1'||location.hostname==='localhost'){
  try{return init(await (await fetch('./model.json')).json())}catch(e){console.warn(e)}}
- init(demo)
- html('project',icon(Upload,16)+'Open plan'+icon(ChevronDown,14))}
+ let recent=null
+ try{recent=JSON.parse(localStorage.getItem(localStorage.getItem(activeKey)))}catch{}
+ if(recent?.floors){init(recent);return}
+ init(demo)}
 start()
+addEventListener('hashchange',()=>{if(location.hash.startsWith('#v1.'))openShared()})
+
 
 import {WebGLPathTracer,DenoiseMaterial} from 'three-gpu-pathtracer'
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js'
