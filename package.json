@@ -1,0 +1,1 @@
+{"name":"forma-home","private":true,"type":"module","scripts":{"build":"esbuild src/app.js --bundle --minify --outfile=app.js","start":"node serve.js"},"dependencies":{"three":"0.180.0","lucide":"1.96.0","n8ao":"2.1.2","postprocessing":"6.39.6"},"devDependencies":{"esbuild":"0.28.2"}}

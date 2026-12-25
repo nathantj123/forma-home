@@ -1,0 +1,218 @@
+import * as T from 'three'
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+export const textures={wood:'white_oak_veneer',planks:'oak_wood_planks',stone:'quartz',tile:'marble_01',plaster:'clay_plaster'}
+export const options={
+ Cabinetry:['Natural oak|#ffe2bb|wood','Walnut|#996644|wood','White oak|#fff7e6|wood','Linen|#eee8dc','Sage|#919983','Olive|#565d46','Slate|#465057','Clay|#a97055','Ink|#272621'],
+ Island:['Walnut|#946345|wood','Honey oak|#ebb57e|wood','Pale oak|#ffe8c4|wood','Putty|#b6aa98','Forest|#364c41','Midnight|#202629'],
+ Walls:['Chalk|#fff9ef|plaster','Sand|#e0c9ad|plaster','Greige|#bfb5a6|plaster','Terracotta|#c98970|plaster','Moss|#8a927f|plaster','Denim|#687e88|plaster'],
+ Flooring:['Oak|#f0cc9d|planks','Smoked oak|#ab8160|planks','Ash|#fff4dc|planks','Travertine|#eddac1|tile','Limestone|#f8f6ee|tile','Basalt|#575554|tile'],
+ Counters:['Calacatta|#fffdf9|stone','Sandstone|#ddc7ae|stone','Pietra|#585451|stone','Ivory|#fffbf4','Cement|#aaa6a0|plaster','Onyx|#2d2e2c'],
+ Backsplash:['Carrara|#fff9ee|stone','Cream tile|#ffeccf|tile','Sage tile|#a4ad93|tile','Dune|#e4cdb3|plaster','Blush|#dca79a|tile','Charcoal|#393835|tile'],
+ Hardware:['Brass|#e4b46e','Bronze|#8c5837','Nickel|#d9dadd','Iron|#30302e','Copper|#d88d68','Pewter|#868580'],
+ Upholstery:['Oat|#f2e6d2|plaster','Cognac|#ae6940','Olive|#788064|plaster','Mist|#b8c2c1','Rose|#c99788','Onyx|#393833'],
+ Ceiling:['Pearl|#fffaf3','Ivory|#fff1da','Snow|#ffffff']
+}
+export const fixtureChoices={Pendants:['Dome','Globe','Cone'],Faucet:['Arched','Square'],Handles:['Bar','Knob']}
+export const defaults=()=>Object.fromEntries([...Object.entries(options).map(([k,v])=>[k,v[0]]),...Object.keys(fixtureChoices).map(k=>[k,0]),['day',0],['brightness',100],['lamps',true]])
+const loader=new T.TextureLoader(),maps={}
+export function finish(material,value,render){
+ const [,color,type]=value.split('|')
+ material.color.set(color)
+ material.map=type&&Object.hasOwn(textures,type)?maps[type]??=load(type):null
+ function load(t){let map=loader.load('./assets/'+textures[t]+'.jpg',render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
+ material.needsUpdate=true
+}
+export function build(plan,design,walk,render){
+ const root=new T.Group(),mats={},ceil=new T.Group(),batches=new Map()
+ let parent=root,section=root,height=plan.height,seed=41
+ const rng=()=> (seed=seed*16807%2147483647)/2147483647
+ root.add(ceil)
+ function material(k){
+ if(!mats[k]){
+ let metal=['Hardware','#b4b4b2','#383734'].includes(k)
+ let m=mats[k]=new T.MeshStandardMaterial({roughness:metal?.29:k==='Counters'?.26:.77,metalness:metal?.82:0})
+ m.name=k
+ if(options[k])finish(m,design[k],render)
+ else if(k==='Light'){m.color.set('#fff7e4');m.emissive.set('#ffda91');m.emissiveIntensity=design.lamps?2:0}
+ else m.color.set(k==='Concrete'?'#c1b8a8':k)
+ }
+ return mats[k]}
+ function group(x,y,z,r=0){let g=new T.Group();parent.add(g);g.position.set(x,y,z);g.rotation.y=r;return g}
+ function mesh(geo,x,y,z,k){let o=new T.Mesh(geo,material(k));o.position.set(x,y,z);parent.add(o);return o}
+ function box(x,y,z,w,h,d,k,r=0){
+ let geo=r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d)
+ if(options[k]){
+ let {uv,position:p,normal:n}=geo.attributes,s=k==='Flooring'?9:k==='Walls'?6:k==='Cabinetry'||k==='Island'?4:8
+ let u=rng(),v=rng()
+ for(let i=0;i<p.count;i++)uv.setXY(i,u+(Math.abs(n.getX(i))>.6?p.getZ(i):p.getX(i))/s,v+(Math.abs(n.getY(i))>.6?p.getZ(i):p.getY(i))/s)
+ }
+ return mesh(geo,x,y,z,k)}
+ const cyl=(x,y,z,r,h,k,b=r)=>mesh(new T.CylinderGeometry(r,b,h,32),x,y,z,k)
+ function ball(x,y,z,a,b,c,k){let o=mesh(new T.SphereGeometry(1,20,14),x,y,z,k);o.scale.set(a,b,c);return o}
+ function rod(a,b,r,k){let v=new T.Vector3(...b).sub(new T.Vector3(...a)),o=cyl(...a,r,v.length(),k);o.position.addScaledVector(v,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o}
+ const brass='Hardware',oak='Cabinetry',top='Counters',linen='Upholstery',dark='#252522',white='#fffaf1',steel='#b4b4b2',brown='#855531',black='#383734'
+ for(let [x,z,a,b,k] of plan.slabs)box((x+a)/2,-.08,(z+b)/2,a-x,.16,b-z,k||'Flooring')
+ parent=ceil
+ for(let [x,z,a,b,h] of plan.ceilings)box((x+a)/2,(h||height)+.09,(z+b)/2,a-x,.18,b-z,'Ceiling')
+ parent=root
+ for(let [x,z,a,b,gaps=[],h=height,styleTag] of plan.walls){
+ let length=Math.hypot(a-x,b-z)
+ parent=group(x,0,z,-Math.atan2(b-z,a-x))
+ function wall(l,r,y,t){if(r-l<.001||t<=y)return
+ box((l+r)/2,(y+t)/2,0,r-l,t-y,.375,'Walls')
+ if(!y)box((l+r)/2,.225,0,r-l,.45,.45,white)
+ }
+ if(styleTag==='clerestory'){
+ let left=0
+ for(let center of [3.85,10.16,16.35]){
+ wall(left,center-2.5,10,19.5);wall(center-2.5,center+2.5,10,12);wall(center-2.5,center+2.5,18,19.5)
+ for(let j of [-2.5,0,2.5])box(center+j,15,0,.09,6,.18,dark)
+ for(let j of [12,18])box(center,j,0,5,.09,.22,dark)
+ left=center+2.5}
+ wall(left,length,10,19.5);parent=root;continue}
+ let last=0
+ for(let [p,w,s,style] of gaps){
+ let mid=p-(x===a?z:z===b?x:0),l=mid-w/2,r=mid+w/2,t=Math.min(h,8)
+ wall(last,l,0,h);wall(l,r,t,h);wall(l,r,0,s)
+ let k=s?dark:white
+ for(let j of [l,r])box(j,(t+s)/2,0,.105,t-s,.44,k)
+ box(mid,t,0,w,.12,.44,k)
+ if(s){box(mid,s,0,w,.13,.57,white);box(mid,t-1.65,0,w,.06,.11,dark)
+ for(let i=1;i<Math.round(w/2.6);i++)box(l+i*w/Math.round(w/2.6),(s+t)/2,0,.085,t-s,.15,dark)}
+ if(style){box(mid,4,0,w,8,.14,style==='entry'?oak:white);for(let i=1;i<5;i++)box(mid,i*1.6,0,w,.035,.16,dark)}
+ last=r}
+ wall(last,length,0,h);parent=root
+ }
+ function plant(x,y,z,s=1){
+ let save=parent;parent=group(x,y,z);parent.scale.setScalar(s)
+ cyl(0,.32,0,.32,.64,'#bdb19c',.26);ball(0,.36,0,.375,.33,.375,'#bdb19c');cyl(0,.67,0,.21,.15,'#bdb19c')
+ for(let j=0;j<10;j++){
+ let a=j*2.4,r=.25+rng()*.82,X=r*Math.cos(a),Z=r*Math.sin(a),Y=1.45+rng()*1.05
+ rod([0,.6,0],[X,Y,Z],.012,'#645638')
+ for(let i=0;i<8;i++){let t=.38+i*.09,B=a+(i%2?1:-1)
+ let leaf=ball(X*t+.1*Math.cos(B),.6+(Y-.6)*t+.07,Z*t+.1*Math.sin(B),.07,.20,.027,['#59622e','#79803b','#405326','#889654'][i%4]);leaf.rotation.order='YXZ';leaf.rotation.y=-B;leaf.rotation.z=-1.12+rng()*.6}
+ }parent=save}
+ function pendant(x,z,y=6.4){
+ cyl(x,(height+y)/2,z,.023,height-y,black);cyl(x,height-.05,z,.22,.1,brass);cyl(x,y+.35,z,.11,.45,brass)
+ let type=design.Pendants
+ if(type===0){let shade=mesh(new T.SphereGeometry(.78,40,16,0,Math.PI*2,0,1.52),x,y-.28,z,'#30302b');shade.scale.y=.82;cyl(x,y-.26,z,.784,.046,brass)}
+ if(type===2)cyl(x,y,z,.22,.85,'#d3b791',.75)
+ ball(x,y-.26,z,type===1?.57:.28,type===1?.57:.22,type===1?.57:.28,'Light')
+ }
+ function tap(x,y,z){
+ let k=brass
+ cyl(x,y+.345,z,.065,.69,k);cyl(x,y+.04,z,.12,.08,k)
+ if(!design.Faucet)mesh(new T.TorusGeometry(.34,.052,12,28,Math.PI),x,y+.69,z+.34,k).rotation.y=-Math.PI/2
+ else {cyl(x,y+.83,z,.06,.34,k);rod([x,y+1,z],[x,y+1,z+.68],.06,k)}
+ cyl(x,y+.68,z+.68,.077,design.Faucet?.68:.29,k);rod([x,y+.13,z],[x+.23,y+.46,z],.027,k)}
+ function panel(x,y,z,w,h,k=oak,side=0){
+ box(x,y,z,w-.018,h-.025,.1,k,.018)
+ let X=x+side*(w/2-.19),Y=y+(h>4&&side?-1.2:side?0:h/2-.21)
+ if(design.Handles)ball(X,Y,z+.12,.075,.075,.08,brass)
+ else {box(X,Y,z+.145,side?.045:.69,side?.72:.045,.054,brass,.015)
+ for(let d of [-.26,.26])box(X+(side?0:d),Y+(side?d:0),z+.097,.04,.04,.11,brass)}
+ }
+ function stool(x,z,y=2.1){
+ cyl(x,y,z,.66,.17,linen);ball(x,y+.08,z,.65,.085,.65,linen)
+ cyl(x,y-.14,z,.63,.13,brown)
+ for(let i of [-1,1])for(let j of [-1,1])rod([x+i*.45,0,z+j*.45],[x+i*.325,y-.16,z+j*.325],.054,brown)
+ for(let i of [-1,1]){rod([x+i*.405,.63,z-.405],[x+i*.405,.63,z+.405],.032,brass);rod([x-.405,.63,z+i*.405],[x+.405,.63,z+i*.405],.032,brass)}
+ }
+ function kitchen(){
+ // Range wall faces the island
+ let save=parent;parent=group(6,0,0,-Math.PI/2)
+ box(0,4,-.69,14,2,.13,'Backsplash')
+ box(0,1.58,.02,14,2.72,1.97,oak)
+ box(0,2.96,.05,14,.14,2.3,top,.025)
+ for(let i of [-3,-2,-1,1,2,3]){
+ for(let j=0;j<3;j++)panel(i*2,.72+j*.862,1.04,2,.856)
+ if(i===3)continue
+ for(let j of [-.5,.5])panel(i*2+j,6.82,.37,1,3.73,oak,-2*j)
+ box(i*2,6.82,-.24,1.99,3.74,1.1,oak)
+ box(i*2,4.92,.13,1.96,.04,.38,'Light')
+ }
+ box(0,9.31,-.19,14,1.38,1.27,oak)
+ for(let i=-3;i<4;i++)panel(i*2,9.31,.51,2,1.34)
+ box(0,6.83,.08,2.03,3.74,1.85,'Walls',.07);box(0,5.04,.12,2.49,.18,2,brass)
+ box(0,1.59,.17,2.03,2.9,2.16,steel,.04);box(0,1.39,1.27,1.85,1.84,.05,dark,.04)
+ box(0,2.32,1.38,1.87,.085,.14,steel,.03)
+ for(let i=-2;i<3;i++)cyl(i*.381,2.72,1.34,.115,.16,black).rotation.x=Math.PI/2
+ for(let i of [-.48,.48])for(let j of [-.43,.48]){cyl(i,3.08,j,.365,.08,dark);for(let t of [-.2,.2])box(i+t,3.14,j,.04,.08,.74,black)}
+ box(6,4.38,.06,2.51,8.7,2.28,steel,.04)
+ for(let i of [-1,1]){box(6+i*.62,5.53,1.23,1.22,5.52,.11,steel,.03);box(6+i*.14,4.6,1.4,.055,2.7,.11,black)}
+ box(6,2.27,1.3,2.46,.045,.02,black)
+ for(let i=0;i<3;i++){let x=-4.7+i*.54;cyl(x,3.43,.6,.23,.8-i*.12,'#e6d7bb');cyl(x,3.86-i*.06,.6,.24,.08,brown)}
+ for(let i of [0,1]){box(2.6+i*.63,3.78,-.0+.94-i*.16,1,1.49-i*.36,.09,i?brown:'Island',.04).rotation.x=-.14;cyl(2.6+i*.63,4.6-i*.18,.79-i*.16,.11,.38,brown)}
+ plant(-2.35,3.04,.48,.65)
+ parent=save
+ box(-1.5,1.54,0,3.8,2.71,8.58,'Island')
+ for(let i=0;i<76;i++)box(-3.42,1.54,i*.112-.0-4.2,.08,2.7,.059,'Island')
+ box(-1.85,2.967,0,5.07,.19,8.9,top,.034)
+ for(let i of [-1,1])box(-1.85,1.49,i*4.36,5.06,2.98,.16,top,.025)
+ box(-.75,3.07,.55,1.87,.049,2.5,steel,.02);box(-.75,3.1,.55,1.63,.03,2.27,black)
+ let p=parent;parent=group(-1.76,3.06,.55,Math.PI/2);tap(0,0,0);parent=p
+ for(let i of [-2.74,0,2.74])stool(-4.8,i)
+ for(let i of [-2.1,2.1])pendant(-2.05,i,6.67)
+ plant(-2.48,3.062,-2.94,1.05)
+ cyl(-2.3,3.22,2.85,.63,.29,'#836345',.34)
+ for(let j=0;j<6;j++)ball(-2.3+.38*Math.sin(j*2),3.42+rng()*.1,2.85+.32*Math.cos(j*2),.18,.17,.18,j%2?'#9d9c36':'#d5a43c')
+ box(-3.3,1.55,8.74,8.4,2.73,1.9,oak);box(-3.3,2.99,8.74,8.48,.14,2.1,top)
+ for(let j=0;j<4;j++){box(-6.44+j*2.08,1.56,7.76,2.05,2.62,.1,oak);box(-6.44+j*2.08,2.69,7.66,.8,.05,.1,brass)}
+ }
+ function bed(){
+ box(0,.58,0,5.8,1.12,7,'Island',.12);box(0,2,-3.53,6,4,.34,linen,.16)
+ box(0,1.45,0,5.8,.75,6.97,white,.25);box(0,1.84,1,6.03,.45,5.38,linen,.2)
+ box(0,2.09,2.27,6.07,.16,1.45,'#967962',.08)
+ for(let i of [-1,1]){box(i*1.4,2,-2.4,2.5,.58,1.56,white,.27).rotation.x=.16;box(i*4.15,1,-2.4,1.83,2,1.75,oak,.06);cyl(i*4.15,2.53,-2.4,.14,1,brass);cyl(i*4.15,3.17,-2.4,.45,.74,'Light',.64)}
+ box(0,.025,1,10,.045,8,'#c6b79e')}
+ function sofa(){box(0,.58,0,9,1.1,3.1,linen,.22)
+ for(let i of [-1,0,1]){box(i*2.72,1.22,0,2.7,.6,2.9,linen,.2);box(i*2.72,2,1.26,2.7,2.31,.63,linen,.26).rotation.x=.12}
+ for(let i of [-1,1]){box(i*4.36,1,0,.62,2,3.2,linen,.17);box(i*3.3,2,.49,1.52,1.48,.59,'#8e7354',.26).rotation.z=i*.28}}
+ function shelves(){
+ for(let i=0;i<6;i++)box(0,.35+i*1.48,0,7,.12,1.73,oak)
+ for(let i of [-1,1])box(i*3.44,3.92,0,.14,7.8,1.75,oak)
+ for(let i=0;i<14;i++){let y=.42+Math.floor(i/3)*1.48,x=i%3*2.1-2.1;box(x,y+.45,0,1.69,.9,1.52,i%2?'#c9ad83':linen,.08);box(x,y+.63,.77,.48,.09,.03,dark)}}
+ function vanity(){box(0,1.4,0,2.82,2.8,1.76,oak);box(0,2.92,0,2.89,.2,1.94,top);ball(0,3.02,.17,.93,.26,.57,white);tap(0,3,-.68);cyl(0,5.56,-.87,1.28,.12,brass).rotation.x=Math.PI/2;cyl(0,5.56,-.78,1.2,.08,steel).rotation.x=Math.PI/2}
+ function toilet(){cyl(0,.71,0,.65,1.41,white,.44);box(0,1.5,0,1.41,.2,1.96,white,.1);box(0,1.69,-.86,1.49,1.98,.65,white,.12)}
+ function shower(){box(0,.12,0,3.3,.23,4.8,top);box(-1.59,4,0,.09,8,4.8,'Backsplash');rod([-1.49,2,0],[-1.49,7,0],.05,brass);rod([-1.49,7,0],[0,7,0],.05,brass);cyl(0,6.91,0,.5,.1,brass)
+ for(let i of [-1,1])rod([1.59,0,i*2.35],[1.59,7.7,i*2.35],.045,brass);box(1.59,7.7,0,.08,.08,4.78,brass)}
+ function bench(){box(0,.83,0,6.9,1.64,1.75,oak);box(0,1.76,0,6.93,.22,1.82,linen,.09);for(let i=-2;i<=2;i++)cyl(i*1.27,5.67,-.83,.08,.29,brass).rotation.x=Math.PI/2}
+ function art(){box(0,5.3,0,4,4.8,.1,brown);box(0,5.3,.07,3.8,4.6,.04,linen);ball(-.42,5.79,.1,1.12,1.12,.02,'#bc8156');box(.67,4.2,.13,1.7,2.1,.04,'#54583d')}
+ const items={kitchen,bed,shelves,vanity,toilet,shower,bench,art,plant:()=>plant(0,0,0,2.28),
+ dining(){
+ box(0,2.54,0,7.7,.26,3.45,'Island',.12)
+ for(let i of [-1,1]){cyl(i*2.43,1.23,0,.65,2.46,'Island',.84)
+ for(let j of [-2.46,0,2.46]){stool(j,2.27*i,1.44);box(j,2.3,i*2.88,1.37,1.9,.24,linen,.12)}}
+ plant(0,2.68,0,.76);pendant(0,0,6)},
+ living(){
+ box(0,.04,1,13,.08,11,'#d7cbb5');let save=parent;parent=group(0,0,5);sofa();parent=save;parent=group(-6,0,0,-Math.PI/2);sofa();parent=save
+ cyl(0,1.2,0,2.1,.23,'Island');cyl(0,.55,0,1.44,1.1,'Island');plant(0,1.32,0,.6)
+ box(0,4.9,-9.6,6.1,9.8,1.52,'Backsplash');box(0,2,-8.8,5.7,2.5,.16,dark);box(0,3.66,-8.69,6.3,.26,.68,'Island');box(0,6.57,-8.74,5.86,3.3,.21,black)
+ plant(8,0,-8,2.2)},
+ closet(){for(let i of [-1,1]){let s=parent;parent=group(i*6,0,0,-i*Math.PI/2);shelves();parent=s}stool(0,0,1.5)},
+ bath(){ball(-3.7,.99,-2.4,1.51,1.06,2.87,white);ball(-3.7,1.65,-2.4,1.23,.54,2.36,'#bed2cd')
+ for(let i of [-4.5,.3]){let s=parent;parent=group(4.61,0,i,-Math.PI/2);vanity();parent=s}
+ let s=parent;parent=group(-3.7,0,4);shower();parent=s},
+ desk(){box(0,2.51,0,7,.19,2.65,oak);for(let i of [-1,1])box(i*2.72,1.2,0,1.43,2.4,2.6,oak)
+ box(0,3.99,0,2.74,1.68,.15,dark);cyl(0,2.93,0,.1,.8,steel);plant(2.55,2.61,0,.52);stool(0,2.2,1.55)},
+ laundry(){for(let i of [-1,1]){box(i*1.4,1.58,0,2.7,3.16,2.73,white,.08);cyl(i*1.4,1.43,1.38,.93,.18,steel).rotation.x=Math.PI/2;cyl(i*1.4,1.43,1.49,.77,.12,dark).rotation.x=Math.PI/2;box(i*1.4,6,0,2.74,3,1.52,oak)}},
+ stairs(){for(let i=0;i<17;i++){let h=(i+1)*11.33/17;box(i*.758+.38,h/2,0,.765,h,3.24,oak);if(i<13)cyl(i*.758+.38,h+1.56,-1.6,.034,3.12,black)}
+ rod([0,3.45,-1.6],[9.7,11.97,-1.6],.092,brown)}
+ }
+ for(let [name,x,z,r=0,s=1] of plan.items){parent=group(x,0,z,r*Math.PI/2);parent.scale.setScalar(s);items[name]();parent=root}
+ // Batch the static geometry by material to reduce the number of draw calls.
+ root.updateMatrixWorld()
+ root.remove(ceil);for(let g of [root,ceil]){
+ batches.clear()
+ g.traverse(o=>{if(!o.isMesh)return
+ let geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry
+ geo.applyMatrix4(o.matrixWorld)
+ if(!batches.has(o.material))batches.set(o.material,[])
+ batches.get(o.material).push(geo)})
+ g.clear()
+ for(let [m,list] of batches){let o=new T.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;g.add(o)}
+ }
+ root.add(ceil);ceil.visible=walk
+ return {root,ceil,mats}
+}

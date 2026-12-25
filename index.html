@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forma · Interior Studio</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,"></head>
+<body>
+<header>
+<div class="brand"><svg width="34" height="36" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 31V12L17 4l14 8v19L17 23V4M3 31l14-8M10 27V16l7-4 7 4v11"/></svg>Forma</div>
+<button id="project"></button>
+<div id="modes" class="seg"></div>
+<div class="actions"><button id="undo" title="Undo"></button><button id="redo" title="Redo"></button><button id="shot" title="Download a room image"></button><button id="save" class="primary"></button></div>
+</header>
+<main><div id="scene"></div><button id="room" class="card"></button><div id="picker" class="card" hidden></div>
+<button id="openStudio" class="card" hidden></button>
+<aside class="card"><div class="heading"><strong>Design studio</strong><button title="Hide studio" id="hide"></button></div>
+<div class="seg" id="tabs"></div><div id="inside"></div></aside>
+<div id="tools" class="card"></div><div id="plan"></div><div id="toast" hidden></div>
+</main>
+<dialog><div class="heading"><strong id="title"></strong><button id="close"></button></div><div id="modal"></div></dialog>
+<input type="file" id="file" accept=".json,.forma" hidden><input type="file" id="photo" accept="image/*" hidden>
+<script type="module" src="app.js"></script></body></html>

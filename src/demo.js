@@ -1,0 +1,1 @@
+export default {name:'Sample studio',floors:[{height:10,rooms:[['Kitchen',2,18,12,12,0,8,18,23],['Dining room',3,8,10,3,0,0,18,8]],slabs:[[0,0,18,23]],ceilings:[[0,0,18,23]],walls:[[0,0,18,0,[[5,6,1],[13,6,1]]],[0,0,0,23,[[7,8,1],[17,6,1]]],[18,0,18,23],[0,23,18,23]],items:[['kitchen',10.5,13.5],['dining',10,4],['plant',2,2]]}]}
