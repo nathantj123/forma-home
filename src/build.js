@@ -2,6 +2,7 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 export const textures={check:'check',onyx:'onyx',wood:'white_oak_veneer',planks:'oak_wood_planks',stone:'quartz',tile:'marble_01',plaster:'clay_plaster'}
+Object.assign(textures,{"herringbone":"herringbone_parquet","diagonal":"diagonal_parquet","parquet":"rectangular_parquet","linen":"rough_linen","slate":"slate_floor","terrazzo":"terrazzo_tiles","cement":"smooth_concrete_floor","wool":"poly_wool_herringbone","ash":"grey_oak_veneer_01","pattern":"patterned_slate_tiles","limestone":"stone_tiles","brick":"brick","subway":"subway","stack":"stack","hex":"hex","kitkat":"kitkat","mosaic":"mosaic","carpet":"carpet","reed":"reed","panel":"panel"})
 export const options={
  Cabinetry:['Natural oak|#ffe2bb|wood','Walnut|#996644|wood','White oak|#fff7e6|wood','Linen|#eee8dc','Sage|#919983','Olive|#565d46','Slate|#465057','Taupe|#b6a393','Ink|#272621'],
  Island:['Walnut|#946345|wood','Honey oak|#ebb57e|wood','Pale oak|#ffe8c4|wood','Putty|#b6aa98','Forest|#364c41','Midnight|#202629'],
@@ -26,25 +27,49 @@ Object.assign(options,{
  'Island top':stones,'Sink finish':[metals[2],...metals.slice(0,2),metals[3]],'Faucet finish':options.Hardware,
  'Fireplace surround':stones,'Mantel':woods,'Trim':[options.Ceiling[0],...options['Interior doors']],
  'Window frames':[metals[2],metals[3],...woods.slice(0,3)],'Entry doors':[woods[1],...options['Interior doors']],
- 'Stair treads':woods,'Stair railing':options.Hardware,'Dining table':woods,'Stool fabric':options.Upholstery,
+ 'Stair treads':woods,'Stair railing':options.Hardware,'Dining table':woods,'Stool fabric':[...options.Upholstery],
  'Accent pillows':['Umber|#987450|plaster',...options.Upholstery],
  'Rugs':['Jute|#d4c6ad|plaster',...options.Upholstery],
  'Vanity top':stones,'Shower fittings':[metals[2],...options.Hardware],'Bath ceramics':[options.Ceiling[0],...options.Counters],
  'Laundry appliances':[metals[3],...metals.slice(0,3)],'Door hardware':[metals[2],...options.Hardware],
- 'Pendant finish':options.Hardware,'Shelving':woods,'Bar cabinet':options.Cabinetry,
+ 'Pendant finish':options.Hardware,'Shelving':woods,'Bar cabinet':[...options.Cabinetry],
  'Accent wall':[...options.Walls,woods[0],stones[0],stones[6]]
 })
-export const fixtureChoices={Refrigerator:['French door','Side by side','Panel ready'],Cooktop:['Gas','Induction'],'Range hood style':['Plaster box','Chimney','Paneled'],Dishwasher:['Integrated','Exposed controls'],Sink:['Single bowl','Double bowl'],Pendants:['Dome','Globe','Cone','Brass dome'],Faucet:['Arched','Square'],Handles:['Bar','Knob'],'Cabinet fronts':['Flat','Shaker'],Mirror:['Round','Rectangle'],'Basin style':['Vessel','Undermount'],'Shower head':['Rain','Square rain'],'Island edge':['Waterfall','Overhang'],'Stool style':['Upholstered','Backless'],'Laundry style':['Front load','Top load']}
+options.Flooring.push('Herringbone|#e3b480|herringbone','Parquet|#d6ac84|parquet','Diagonal|#d8b58e|diagonal','Oak LVP|#cda983|planks','Slate|#777578|slate','Terrazzo|#eadbd0|terrazzo','Concrete|#cac8c1|cement','Wool carpet|#e0cfb6|wool','Loop pile|#dfd5c9|carpet','Checker|#ffe3bd|check','Hexagon|#e1d7c9|hex','Stone|#f1e0ca|limestone')
+for(let k of ['Shower tile','Bath flooring','Backsplash','Fireplace surround','Accent wall'])options[k].push('Zellige|#bdcfb9|stack','Subway|#fff7ee|subway','Porcelain|#fdfdfc|hex','Kit Kat|#89a29e|kitkat','Mosaic|#ddd6bc|mosaic','Terrazzo|#eee1d6|terrazzo','Limestone|#ead0ab|limestone','Brick|#be7452|brick','Slate|#536262|pattern')
+for(let k of ['Cabinetry','Island','Bar cabinet','Vanity','Office built-ins','Interior doors','Accent wall'])options[k].push('Fluted oak|#e6b17d|reed','Ash|#d8c5b4|ash','Beadboard|#fffaed|panel')
+for(let k of ['Upholstery','Rugs','Stool fabric','Accent pillows'])options[k].push('Natural linen|#f4e8da|linen','Tweed|#a0846b|wool','Velvet|#404e45|plaster')
+options['Garage & porch']=['Concrete|#c1b8a8',...options.Flooring]
+
+options['Shower floor']=[...options['Bath flooring']]
+options['Drawer hardware']=options.Hardware
+options['Vanity hardware']=options.Hardware
+const pulls=['Bar','Round knob','Square knob','Mushroom','T-bar','Cup pull','Edge pull','Ring','Push to open']
+export const fixtureChoices={Refrigerator:['French door','Side by side','Panel ready'],Cooktop:['Gas','Induction'],'Range hood style':['Plaster box','Chimney','Paneled'],Dishwasher:['Integrated','Exposed controls'],Sink:['Single bowl','Double bowl'],Pendants:['Dome','Globe','Cone','Brass dome'],Faucet:['Arched','Square'],'Cabinet handles':pulls,'Drawer pulls':pulls,'Vanity pulls':pulls,'Hardware size':['Standard','Small','Large'],'Cabinet fronts':['Flat','Shaker','Slim Shaker','Raised panel','Glass inset'],'Upper panels':['Smoked glass','Solid','Clear glass'],Mirror:['Round','Rectangle'],'Basin style':['Vessel','Undermount'],'Shower head':['Rain','Square rain'],'Island edge':['Waterfall','Overhang'],'Stool style':['Upholstered','Backless'],'Laundry style':['Front load','Top load']}
 export const defaults=()=>Object.fromEntries([...Object.entries(options).map(([k,v])=>[k,v[0]]),...Object.keys(fixtureChoices).map(k=>[k,0]),['day',0],['brightness',100],['lamps',true]])
 const loader=new T.TextureLoader(),maps={}
-export function finish(material,value,render){
+export function finish(material,value,render,setting={},fabrics={}){
  const [,color,type]=value.split('|')
  material.color.set(color)
- material.map=type&&Object.hasOwn(textures,type)?maps[type]??=load(type):null
+ if(material.userData.base===undefined)material.userData.base=material.roughness
+ material.roughness=setting.roughness??material.userData.base
+ const photo=fabrics[setting.photo]
+ if(material.map?.userData.privateCopy)material.map.dispose()
+ const map=photo?loader.load(photo,render):type&&Object.hasOwn(textures,type)?maps[type]??=load(type):null
+ material.map=map
+ if(map){
+ if(photo){map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.userData.privateCopy=true}
+ if(setting.repeat||setting.angle){
+ const next=photo?map:map.clone()
+ next.userData.privateCopy=true;next.repeat.setScalar(setting.repeat||1);next.center.set(.5,.5);next.rotation=(setting.angle||0)*Math.PI/180
+ material.map=next
+ }}
+ material.bumpMap=setting.relief?material.map:null
+ material.bumpScale=(setting.relief||0)*.005
  function load(t){let map=loader.load('./assets/'+textures[t]+'.jpg',render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
  material.needsUpdate=true
 }
-export function build(plan,design,walk,render,level=0){
+export function build(plan,design,walk,render,level=0,fabrics={}){
  const root=new T.Group(),mats={},ceil=new T.Group(),batches=new Map()
  let parent=root,section=root,height=plan.height,seed=41
  const rng=()=> (seed=seed*16807%2147483647)/2147483647
@@ -54,7 +79,7 @@ export function build(plan,design,walk,render,level=0){
  let metal=['Hardware','Appliances','Faucet finish','Pendant finish','Shower fittings','Laundry appliances','Door hardware','Stair railing','Sink finish','#b4b4b2','#383734'].includes(k)
  let m=mats[k]=new T.MeshStandardMaterial({roughness:metal?.29:k==='Counters'?.26:.77,metalness:metal?.82:0})
  m.name=k;if(k==='#edeff1'){m.metalness=1;m.roughness=.045}if(k==='Appliances'||k==='#b4b4b2'){m.metalness=.55;m.roughness=.35}
- if(k.startsWith('accent:'))finish(m,design.accents[k.slice(7)],render);else if(options[k])finish(m,design[k],render)
+ if(k.startsWith('accent:'))finish(m,design.accents[k.slice(7)],render,design.settings?.[k],fabrics);else if(options[k])finish(m,design[k],render,design.settings?.[k],fabrics)
  else if(k==='Light'){m.color.set('#fff7e4');m.emissive.set('#ffda91');m.emissiveIntensity=design.lamps?2:0}
  else m.color.set(k==='Concrete'?'#c1b8a8':k)
  }
@@ -65,7 +90,7 @@ export function build(plan,design,walk,render,level=0){
  let geo=r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d)
  if(options[k]||k.startsWith('accent:')){
  let {uv,position:p,normal:n}=geo.attributes,s=k==='Bath flooring'?8:k==='Shower tile'?8:k==='Flooring'?9:k==='Walls'?6:k==='Cabinetry'||k==='Island'?4:8
- let u=rng(),v=rng()
+ let u=k==='Flooring'?x/s:rng(),v=k==='Flooring'?z/s:rng()
  for(let i=0;i<p.count;i++)uv.setXY(i,u+(Math.abs(n.getX(i))>.6?p.getZ(i):p.getX(i))/s,v+(Math.abs(n.getY(i))>.6?p.getZ(i):p.getY(i))/s)
  }
  return mesh(geo,x,y,z,k)}
@@ -73,7 +98,7 @@ export function build(plan,design,walk,render,level=0){
  function ball(x,y,z,a,b,c,k){let o=mesh(new T.SphereGeometry(1,20,14),x,y,z,k);o.scale.set(a,b,c);return o}
  function rod(a,b,r,k){let v=new T.Vector3(...b).sub(new T.Vector3(...a)),o=cyl(...a,r,v.length(),k);o.position.addScaledVector(v,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o}
  const brass='Hardware',oak='Cabinetry',top='Counters',linen='Upholstery',dark='#252522',white='#fffaf1',steel='#b4b4b2',brown='#855531',black='#383734'
- for(let [x,z,a,b,k] of plan.slabs)box((x+a)/2,-.08,(z+b)/2,a-x,.16,b-z,k||'Flooring')
+ for(let [x,z,a,b,k] of plan.slabs)box((x+a)/2,-.08,(z+b)/2,a-x,.16,b-z,k==='Concrete'?'Garage & porch':k||'Flooring')
  for(let [name,,,,,l,t,r,u] of plan.rooms)if(/bath|laundry|powder/i.test(name))box((l+r)/2,.006,(t+u)/2,r-l,.012,u-t,'Bath flooring')
  parent=ceil
  for(let [x,z,a,b,h=height] of plan.ceilings){
@@ -161,7 +186,7 @@ export function build(plan,design,walk,render,level=0){
  else {cyl(x,y+.83,z,.06,.34,k);rod([x,y+1,z],[x,y+1,z+.68],.06,k)}
  cyl(x,y+.68,z+.68,.077,design.Faucet?.68:.29,k);rod([x,y+.13,z],[x+.23,y+.46,z],.027,k)}
  function frame(x,y,z,w,h,k){
- let edge=Math.min(.165,h*.17,w*.13)
+ let edge=Math.min(design['Cabinet fronts']===2?.077:.165,h*.17,w*.13)
  for(let i of [-1,1]){
  box(x+i*(w-edge)/2,y,z,edge,h,.075,k,.009)
  box(x,y+i*(h-edge)/2,z,w-2*edge,edge,.074,k,.009)}
@@ -170,12 +195,25 @@ export function build(plan,design,walk,render,level=0){
  box(x,y,z,w-.018,h-.025,.1,k,.018)
  if(design['Cabinet fronts']){
  frame(x,y,z+.076,w-.035,h-.043,k)
- if(y>8.8)box(x,y,z+.056,w-.39,h-.41,.012,'#655b4e')
+ if(y>8.8&&design['Upper panels']!==1||design['Cabinet fronts']===4&&h>3)box(x,y,z+.056,w-.39,h-.41,.012,design['Upper panels']===2?'#a49c8e':'#655b4e')
+ else if(design['Cabinet fronts']===3)box(x,y,z+.072,w-.41,h-.43,.063,k,.03)
  }
  let X=x+side*(w/2-.19),Y=y+(h>4&&side?-1.2:side?-.99:h<1.5?0:h/2-.21)
- if(design.Handles)ball(X,Y,z+.12,.075,.075,.08,brass)
- else {box(X,Y,z+.197,side?.045:.69,side?.72:.045,.054,brass,.015)
- for(let d of [-.26,.26])box(X+(side?0:d),Y+(side?d:0),z+.135,.04,.04,.11,brass)}
+ let vanity=k==='Vanity',drawer=h<1.5&&y<4,key=vanity?'Vanity pulls':drawer?'Drawer pulls':'Cabinet handles'
+ let type=design[key],m=vanity?'Vanity hardware':drawer?'Drawer hardware':brass,size=[1,.72,1.28][design['Hardware size']]
+ let origin=parent;parent=group(X,Y,z+.11);parent.scale.setScalar(size)
+ if(type===0){
+ box(0,0,.087,side?.045:.69,side?.72:.045,.054,m,.015)
+ for(let d of [-.26,.26])box(side?0:d,side?d:0,.025,.04,.04,.11,m)}
+ if(type>0&&type<5||type===7)rod([0,0,-.055],[0,0,.11],.036,m)
+ if(type===1)ball(0,0,.1,.073,.073,.075,m)
+ if(type===2)box(0,0,.108,.15,.15,.079,m,.015)
+ if(type===3)ball(0,0,.113,.1,.1,.052,m)
+ if(type===4)rod([-.137,0,.1],[.137,0,.1],.031,m)
+ if(type===5)mesh(new T.SphereGeometry(.165,24,12,0,Math.PI,0,Math.PI/2),0,-.06,.01,m).scale.set(1.38,.87,.91)
+ if(type===6)box(0,0,.034,side?.09:.48,side?.48:.09,.12,m,.016)
+ if(type===7)mesh(new T.TorusGeometry(.105,.018,12,28),0,-.1,.1,m)
+ parent=origin
  }
  function stool(x,z,y=2.1){
  cyl(x,y,z,.66,.17,'Stool fabric');ball(x,y+.08,z,.65,.085,.65,'Stool fabric')
@@ -288,7 +326,7 @@ export function build(plan,design,walk,render,level=0){
  rod([0,2.44,-2.27],[0,2.44,-1.67],.077,'Shower fittings')
  cyl(0,3.36,-2.22,.19,.11,'Shower fittings').rotation.x=Math.PI/2
  }
- function shower(){box(0,.12,0,3.3,.23,4.8,top);box(-1.59,4,0,.09,8,4.8,'Shower tile');box(0,4,-2.36,3.26,8,.07,'Shower tile');box(0,4,2.36,3.26,8,.07,'Shower tile');box(0,.255,0,3.2,.02,4.6,'Bath flooring');box(.2,.28,.3,.38,.03,.38,dark);rod([-1.49,2,0],[-1.49,7,0],.05,'Shower fittings');rod([-1.49,7,0],[0,7,0],.05,'Shower fittings');if(design['Shower head'])box(0,6.91,0,1.12,.09,1.12,'Shower fittings');else cyl(0,6.91,0,.5,.1,'Shower fittings')
+ function shower(){box(0,.12,0,3.3,.23,4.8,top);box(-1.59,4,0,.09,8,4.8,'Shower tile');box(0,4,-2.36,3.26,8,.07,'Shower tile');box(0,4,2.36,3.26,8,.07,'Shower tile');box(0,.255,0,3.2,.02,4.6,'Shower floor');box(.2,.28,.3,.38,.03,.38,dark);rod([-1.49,2,0],[-1.49,7,0],.05,'Shower fittings');rod([-1.49,7,0],[0,7,0],.05,'Shower fittings');if(design['Shower head'])box(0,6.91,0,1.12,.09,1.12,'Shower fittings');else cyl(0,6.91,0,.5,.1,'Shower fittings')
  for(let i of [-1,1])rod([1.59,0,i*2.35],[1.59,7.7,i*2.35],.045,brass);box(1.59,7.7,0,.08,.08,4.78,dark)}
  function bench(){box(0,.83,0,6.9,1.64,1.75,oak);box(0,1.76,0,6.93,.22,1.82,linen,.09);for(let i=-2;i<=2;i++)cyl(i*1.27,5.67,-.83,.08,.29,brass).rotation.x=Math.PI/2}
  function art(){box(0,5.3,0,4,4.8,.1,brown);box(0,5.3,.07,3.8,4.6,.04,linen);ball(-.42,5.79,.1,1.12,1.12,.02,'#bc8156');box(.67,4.2,.13,1.7,2.1,.04,'#54583d')}

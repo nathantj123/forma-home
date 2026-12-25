@@ -1,0 +1,10 @@
+{
+  "name":"forma-design-sync-b6a9",
+  "main":"worker.js",
+  "compatibility_date":"2026-04-01",
+  "workers_dev":true,
+  "preview_urls":false,
+  "durable_objects":{"bindings":[{"name":"PROJECT","class_name":"Project"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["Project"]}],
+  "observability":{"enabled":false}
+}

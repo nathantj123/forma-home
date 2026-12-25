@@ -8,3 +8,8 @@ model.json
 *.private.html
 Private link.txt
 Passphrase.txt
+
+.dev.vars*
+.wrangler/
+*.private.json
+.env*
