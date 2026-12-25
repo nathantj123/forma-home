@@ -9,3 +9,8 @@ A .forma file is JSON with name, floors, and optional design settings. All coord
 
 ## Credits
 Three.js, N8AO, Lucide, postprocessing, and Manrope. Materials adapted from Poly Haven CC0 white oak veneer, oak wood planks, clay plaster, marble 01 and suburban garden. See assets for licenses.
+
+## Photo rendering
+Select the camera icon in Walkthrough and choose Render photo. The WebGL path tracer progressively accumulates 256 samples with indirect illumination and denoising. It may take several minutes and requires GPU support for floating-point render targets. Use Save PNG during or after rendering. Exit returns to the live preview.
+
+Additional libraries include three-gpu-pathtracer and three-mesh-bvh. The sample project and generic assets are public. Only import trusted .forma files.

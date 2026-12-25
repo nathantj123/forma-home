@@ -4,3 +4,5 @@ node_modules/
 *.zip
 model.json
 *.forma
+*.png
+*.private.html

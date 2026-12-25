@@ -11,7 +11,7 @@ import demo from './demo'
 const $=id=>document.getElementById(id),html=(id,h)=>$(id).innerHTML=h,click=(id,f)=>$(id).onclick=f
 const icon=(data,size=18)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+data.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')+'</svg>'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-let home=demo,level=0,room=0,mode=0,tab=0,target='Cabinetry',design=defaults(),model,history=[],future=[],saved=false,timer,cacheKey,angle,pitch,frame,env
+let models=[],home=demo,level=0,room=0,mode=0,tab=0,target='Cabinetry',design=defaults(),model,history=[],future=[],saved=false,timer,cacheKey,angle,pitch,frame,env
 const plan=()=>home.floors[level],here=()=>plan().rooms[room],mobile=()=>innerWidth<=760
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2600)}
 function modal(s,h){$('title').textContent=s;html('modal',h);document.querySelector('dialog').showModal()}
@@ -31,7 +31,7 @@ const controls=new OrbitControls(camera,canvas);controls.enabled=false;controls.
 const composer=new EffectComposer(renderer),ao=new N8AOPass(scene,camera,1,1)
 Object.assign(ao.configuration,{aoRadius:1.75,intensity:3.2,distanceFalloff:1,gammaCorrection:false,halfRes:true})
 ao.setQualityMode('Medium');composer.addPass(ao);composer.addPass(new OutputPass());composer.addPass(new SMAAPass())
-function draw(){if(!frame)frame=requestAnimationFrame(()=>{frame=null;if(mode!==2)composer.render()})}
+function draw(){if(!document.body.classList.contains("rendering")&&!frame)frame=requestAnimationFrame(()=>{frame=null;if(mode!==2)composer.render()})}
 controls.addEventListener('change',draw)
 new HDRLoader().load('./assets/garden.hdr',t=>{t.mapping=T.EquirectangularReflectionMapping;env=t;scene.environment=t;light()})
 function light(){
@@ -44,11 +44,18 @@ function light(){
  sun.color.set([0xffeed4,0xffad65,0x96aaff][n]);sun.intensity=[4.3,4,.18][n]*b
  sky.intensity=([1.33,.75,.14][n]+(design.lamps?.59:0))*b
  sky.color.set([0xfffaf3,0xffddba,0xb4c7ff][n])
- if(model?.mats.Light)model.mats.Light.emissiveIntensity=design.lamps?2.4:0
+ for(const m of models)if(m.mats.Light)m.mats.Light.emissiveIntensity=design.lamps?2.4:0
  draw()}
+const rise=11.33
+function floors(){
+ model=models[level]
+ models.forEach((m,i)=>{m.root.visible=!mode||i===level;m.ceil.visible=!mode;m.root.position.y=(i-level)*rise})
+}
 function rebuild(){
- if(model){scene.remove(model.root);model.root.traverse(o=>o.geometry?.dispose());Object.values(model.mats).forEach(m=>m.dispose())}
- model=build(plan(),design,!mode,draw);scene.add(model.root);light()}
+ for(let m of models){scene.remove(m.root);m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>v.dispose())}
+ models=home.floors.map(p=>build(p,design,!mode,draw))
+ for(let m of models)scene.add(m.root)
+ floors();light()}
 function resize(){
  let w=$('scene').clientWidth,h=$('scene').clientHeight
  const ratio=Math.min(devicePixelRatio,1.5,Math.sqrt(3100000/(w*h)))
@@ -59,7 +66,7 @@ function resize(){
 addEventListener('resize',resize)
 function face(){camera.rotation.order='YXZ';camera.rotation.set(pitch,angle,0);draw()}
 function position(){
- let [,x,z,a,b]=here()
+ let [x,z,a,b]=home.views?.[level]?.[room]||here().slice(1,5)
  controls.enabled=mode===1
  model.ceil.visible=!mode
  camera.fov=mobile()?80:63
@@ -76,8 +83,8 @@ function segment(id,labels,index,fn){
  html(id,labels.map(([s,i],j)=>'<button title="'+s+'" class="'+(j===index?'active':'')+'">'+(i?icon(i,17):'')+s+'</button>').join(''))
  Array.from($(id).children).forEach((o,i)=>o.onclick=()=>fn(i))}
 function change(m=mode,l=level,r=room){
- if(l!==level){level=l;rebuild()}
- room=r;mode=m;$('picker').hidden=true
+ level=l
+ room=r;mode=m;floors();$('picker').hidden=true
  document.body.classList.toggle('flat',m===2)
  studio(m!==2&&!mobile())
  segment('modes',[['Walkthrough',Footprints],['Dollhouse',Box],['Floor plan',Map]],mode,i=>change(i))
@@ -92,11 +99,41 @@ click('room',()=>{
  let p=$('picker');p.hidden=!p.hidden;p.innerHTML=home.floors.map((floor,i)=>'<div class="label">FLOOR '+(i+1)+'</div>'+floor.rooms.map(([s],j)=>'<button data-l="'+i+'" data-r="'+j+'">'+esc(s)+(i===level&&j===room?icon(Check):'')+'</button>').join('')).join('')
  p.querySelectorAll('button').forEach(o=>o.onclick=()=>change(mode===2&&+o.dataset.l!==level?2:0,+o.dataset.l,+o.dataset.r))})
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#room'))$('picker').hidden=true})
-function move(f,r){camera.position.x+=-f*Math.sin(angle)+r*Math.cos(angle);camera.position.z+=-f*Math.cos(angle)-r*Math.sin(angle);draw()}
+function clearAt(x,z){
+ const stair=home.floors[0].items.find(i=>i[0]==='stairs')
+ if(stair&&home.floors.length>1&&x>=stair[1]&&x<=stair[1]+13.85&&Math.abs(z-stair[2])<=1.24)return true
+ if(!plan().slabs.some(([l,t,r,b])=>x>=l&&x<=r&&z>=t&&z<=b))return false
+ return !plan().walls.some(([l,t,r,b,gaps=[],h,tag])=>{
+ if(tag==='clerestory')return false
+ let dx=r-l,dz=b-t,m=dx*dx+dz*dz
+ if(!m)return false
+ const p=T.MathUtils.clamp(((x-l)*dx+(z-t)*dz)/m,0,1)
+ if(Math.hypot(x-l-p*dx,z-t-p*dz)>.46)return false
+ return !gaps.some(([a,w,s,type])=>!s&&!type&&Math.abs((dx?x:z)-a)<w/2-.21)
+ })
+}
+function move(f,r){
+ const pos=camera.position,steps=Math.ceil(Math.hypot(f,r)*6)
+ for(let i=0;i<steps;i++){
+ let x=pos.x+(-f*Math.sin(angle)+r*Math.cos(angle))/steps,z=pos.z+(-f*Math.cos(angle)-r*Math.sin(angle))/steps
+ if(clearAt(x,pos.z))pos.x=x
+ if(clearAt(pos.x,z))pos.z=z
+ const stair=home.floors[0].items.find(i=>i[0]==='stairs')
+ if(stair&&home.floors.length>1&&Math.abs(pos.z-stair[2])<=1.25&&pos.x>=stair[1]-.1&&pos.x<stair[1]+13.91){
+ const t=T.MathUtils.clamp((pos.x-stair[1])/12.88,0,1)
+ let next=t>.54?1:0
+ if(next!==level){level=next;floors();room=0}
+ pos.y=5.1+(t-level)*rise
+ }else pos.y=5.1
+ }
+ let j=plan().rooms.findIndex(([n,a,b,c,d,l,t,r,u])=>pos.x>=l&&pos.x<=r&&pos.z>=t&&pos.z<=u)
+ if(j>=0)room=j
+ html('room',icon(MapPin)+esc(here()[0])+'<span>Floor '+(level+1)+'</span>'+icon(ChevronDown,16))
+ draw()}
 function zoom(sign){if(mode===1){camera.position.sub(controls.target).multiplyScalar(sign>0?.85:1.15).add(controls.target);controls.update()}else{camera.fov=T.MathUtils.clamp(camera.fov-sign*5,30,95);camera.updateProjectionMatrix()}draw()}
 function tools(){
  html('tools','')
- for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Movement passes through walls for quick exploration.</p><p>Click a finish to edit it throughout the model. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
+ for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Follow open doorways and walk up or down the stairs between floors.</p><p>Click a finish to edit it throughout the model. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
  if(!t){$('tools').append(document.createElement('i'));continue}
  const el=document.createElement('button');el.title=t[1];el.innerHTML=icon(t[0],19);el.onclick=t[2];$('tools').append(el)}}
 let drag,keys=new Set(),lastTime
@@ -105,7 +142,7 @@ canvas.onpointermove=e=>{if(!drag||mode)return;angle=drag[2]+(e.clientX-drag[0])
 canvas.onpointerup=e=>{
  if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){
  let ray=new T.Raycaster(),b=canvas.getBoundingClientRect();ray.setFromCamera({x:e.clientX/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},camera)
- let k=ray.intersectObject(model.root)[0]?.object.material.name
+ let k=ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible)?.object.material.name
  if(options[k]){target=k;panel(0);studio(true)}else if(k==='Light'){panel(1);studio(true)}else toast('Select a surface, or choose a finish in Design studio')}
  drag=null}
 canvas.onpointercancel=()=>drag=null
@@ -124,7 +161,7 @@ function set(k,v){
  if(design[k]===v)return
  history.push({...design});future=[];design[k]=v
  if(fixtureChoices[k])rebuild()
- else if(options[k]){if(model.mats[k])finish(model.mats[k],v,draw);draw()}
+ else if(options[k]){for(let m of models)if(m.mats[k])finish(m.mats[k],v,draw);draw()}
  else light()
  persist();panel(tab)}
 for(let id of ['undo','redo'])click(id,()=>{let [a,b]=id==='undo'?[history,future]:[future,history];if(a.length){b.push(design);design=a.pop();rebuild();persist();panel(tab)}})
@@ -158,17 +195,17 @@ $('photo').onchange=async e=>{
 function download(name,url){let a=document.createElement('a');a.href=url;a.download=name;a.click()}
 click('shot',()=>{if(mode===2)return toast('Choose Walkthrough or Dollhouse for a snapshot');composer.render();download(here()[0]+'.png',canvas.toDataURL())})
 click('save',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify({...home,design})],{type:'application/json'}));download(home.name+'.forma',url);setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Design exported to your device')})
-click('project',()=>{modal('Projects','<button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Plans and inspiration photos stay on this device. Finish changes are saved in this browser. Save design downloads a copy with the layout and finishes.</p>');click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
+click('project',()=>{if(home===demo)return $('file').click();modal('Projects','<button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Plans and inspiration photos stay on this device. Finish changes are saved in this browser. Save design downloads a copy with the layout and finishes.</p>');click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
 function init(data){
  if(!data.floors?.length||typeof data.name!=='string'||!data.floors.every(f=>f.rooms?.length&&f.slabs?.length&&f.walls&&f.items&&f.ceilings))throw Error()
  home=data;cacheKey='forma-v1-'+home.name;level=room=0;history=[];future=[];design=defaults()
- let styles=data.design||JSON.parse(localStorage.getItem(cacheKey)||'{}')
+ let styles=data.design||{};try{if(!data.design)styles=JSON.parse(localStorage.getItem(cacheKey)||'{}')}catch{}
  for(let k in design){
  let v=styles[k]
- if(typeof v!==typeof design[k])continue
+ if(typeof v!==typeof design[k])continue;if(fixtureChoices[k]&&(!Number.isInteger(v)||!fixtureChoices[k][v]))continue
  if(options[k]&&!options[k].includes(v)&&!/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(v))continue
  design[k]=v}
- html('project',esc(home.name)+icon(ChevronDown,15));rebuild();change(0);panel(0);persist()}
+ html('project',home===demo?icon(Upload,16)+'Open plan'+icon(ChevronDown,14):esc(home.name)+icon(ChevronDown,15));rebuild();change(0);panel(0);persist()}
 $('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value='';let before=home
  try{init(JSON.parse(await f.text()));close()}catch{init(before);toast('Unable to open this .forma file');close()}}
 async function start(){
@@ -177,3 +214,67 @@ async function start(){
  init(demo)
  html('project',icon(Upload,16)+'Open plan'+icon(ChevronDown,14))}
 start()
+
+import {WebGLPathTracer,DenoiseMaterial} from 'three-gpu-pathtracer'
+import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js'
+let tracer,denoise,renderId=0
+function stopRender(){
+ renderId++
+ document.body.classList.remove('rendering')
+ if(tracer){tracer.dispose();tracer=null}
+ if(denoise){denoise.material.dispose();denoise.dispose();denoise=null}
+ renderer.toneMappingExposure=1.05
+ resize()}
+const bar=document.createElement('div');bar.id='renderbar';bar.className='card';document.querySelector('main').append(bar)
+function photoMode(){
+ if(mode!==0)return toast('Enter a room to render a photo')
+ if(!env)return toast('The environment is still loading')
+ if(!renderer.extensions.has('EXT_color_buffer_float'))return toast('Photo mode requires floating-point WebGL support')
+ let id=++renderId
+ document.body.classList.add('rendering')
+ bar.innerHTML='<span id="status">Preparing photo…</span><button class="primary" id="capture" disabled>Save PNG</button><button id="stop">Exit</button>'
+ click('stop',stopRender);click('capture',()=>download(here()[0]+' render.png',canvas.toDataURL()))
+ keys.clear()
+ let cam=camera.clone();cam.clearViewOffset();cam.aspect=canvas.width/canvas.height;cam.updateProjectionMatrix()
+ const lights=[]
+ function area(x,y,z,w,h,i,color){
+ let a=new T.RectAreaLight(color,i,w,h);a.position.set(x,y,z);a.rotation.x=-Math.PI/2
+ lights.push(a);scene.add(a)}
+ function fail(e){console.error(e);stopRender();toast('Photo rendering unavailable on this GPU')}
+ setTimeout(()=>{
+ if(id!==renderId)return
+ const old=scene.environmentIntensity,power=sun.intensity
+ try{
+ tracer=new WebGLPathTracer(renderer)
+ tracer.bounces=6;tracer.tiles.set(3,3);tracer.filterGlossyFactor=.48;tracer.minSamples=1;tracer.fadeDuration=0;tracer.renderDelay=0;tracer.rasterizeScene=false
+ denoise=new FullScreenQuad(new DenoiseMaterial({sigma:2.5,kSigma:1.55,threshold:.55}))
+ tracer.renderToCanvasCallback=(t,r)=>{denoise.material.map=t.texture;denoise.render(r)}
+ scene.environmentIntensity=old*2.6;sun.intensity=power*1.45
+ if(design.lamps){
+ for(let [name,x,z] of plan().items){
+ if(name==='kitchen'){
+ for(let d of [-2.1,2.1])area(x-2.05,6.06,z+d,1.15,1.15,7,0xffdfae)
+ area(x+5.95,4.84,z,1,9,2,0xffe4bf)}
+ if(name==='dining')area(x,5.75,z,1,1,6,0xffe3c5)}
+ let [,x,z,a,b,l,t,r,u]=here();area((l+r)/2,plan().height-.16,(t+u)/2,(r-l)*.58,(u-t)*.55,2.95,0xfff3e6)
+ }
+ cam.updateMatrixWorld();tracer.setScene(scene,cam)
+ }catch(e){fail(e);return}finally{scene.environmentIntensity=old;sun.intensity=power;lights.forEach(a=>scene.remove(a))}
+ function sample(){
+ if(id!==renderId)return
+ try{
+ tracer.renderSample()
+ const n=Math.floor(tracer.samples)
+ if(n>0){$('capture').disabled=false;$('status').textContent=n>=256?'Photo ready':'Refining · '+n+' / 256'}
+ if(n<256)requestAnimationFrame(sample)
+ }catch(e){fail(e)}}
+ requestAnimationFrame(sample)
+ },80)}
+onkeydownCapture()
+function onkeydownCapture(){addEventListener('keydown',e=>{if(document.body.classList.contains('rendering')){if(e.key==='Escape')stopRender();e.stopImmediatePropagation()}},true)}
+click('shot',()=>{
+ if(mode===2)return toast('Enter a room or open Dollhouse for a snapshot')
+ modal('Capture view','<button class="row" id="quick">Download current view '+icon(Download)+'</button>'+(mode===0?'<button class="row" id="quality">Render photo '+icon(Camera)+'</button><p>Photo mode uses GPU path tracing. The image sharpens over time as light bounces and reflections accumulate. Save at any point or wait for 256 samples.</p>':''))
+ click('quick',()=>{close();composer.render();download(here()[0]+'.png',canvas.toDataURL())})
+ if(!mode)click('quality',()=>{close();photoMode()})})
+$('shot').title='Capture view or render photo'
