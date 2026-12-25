@@ -65,8 +65,8 @@ function resize(){
  camera.updateProjectionMatrix();draw()}
 addEventListener('resize',resize)
 function face(){camera.rotation.order='YXZ';camera.rotation.set(pitch,angle,0);draw()}
-function position(){
- let [x,z,a,b]=home.views?.[level]?.[room]||here().slice(1,5)
+function position(view){
+ let [x,z,a,b]=Array.isArray(view)?view:home.views?.[level]?.[room]||here().slice(1,5)
  controls.enabled=mode===1
  model.ceil.visible=!mode
  camera.fov=mobile()?80:63
@@ -112,7 +112,15 @@ function floorPlan(){
  document.querySelectorAll('#plan g').forEach((o,i)=>o.onclick=()=>change(0,level,i))}
 click('room',()=>{
  let p=$('picker');p.hidden=!p.hidden;p.innerHTML=home.floors.map((floor,i)=>'<div class="label">FLOOR '+(i+1)+'</div>'+floor.rooms.map(([s],j)=>'<button data-l="'+i+'" data-r="'+j+'">'+esc(s)+(i===level&&j===room?icon(Check):'')+'</button>').join('')).join('')
- p.querySelectorAll('button').forEach(o=>o.onclick=()=>change(mode===2&&+o.dataset.l!==level?2:0,+o.dataset.l,+o.dataset.r))})
+ p.querySelectorAll('button').forEach(o=>o.onclick=()=>change(mode===2&&+o.dataset.l!==level?2:0,+o.dataset.l,+o.dataset.r))
+ if(home.angles?.length){
+ let group=document.createElement('div')
+ group.innerHTML='<div class="label">SAVED VIEWS</div>'
+ for(let v of home.angles){
+ let button=document.createElement('button');button.textContent=v.label;button.onclick=()=>{change(0,0,v.room);position(v.view)};group.append(button)}
+ p.prepend(group)}
+ p.scrollTop=0})
+
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#room'))$('picker').hidden=true})
 function clearAt(x,z){
  const stair=home.floors[0].items.find(i=>i[0]==='stairs')
@@ -147,7 +155,7 @@ function move(f,r){
  draw()}
 function zoom(sign){if(mode===1){camera.position.sub(controls.target).multiplyScalar(sign>0?.85:1.15).add(controls.target);controls.update()}else{camera.fov=T.MathUtils.clamp(camera.fov-sign*5,30,95);camera.updateProjectionMatrix()}draw()}
 function tools(){
- html('tools','')
+ html('tools','');$('tools').hidden=mode===2;if(mode===2)return
  for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Follow open doorways and walk up or down the stairs between floors.</p><p>Click a finish to edit it throughout the model. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
  if(!t){$('tools').append(document.createElement('i'));continue}
  const el=document.createElement('button');el.title=t[1];el.innerHTML=icon(t[0],19);el.onclick=t[2];$('tools').append(el)}}
@@ -253,8 +261,8 @@ function share(){
  if(password.length<12)return $('password').focus()
  $('make').disabled=true
  try{
- const {floors,name,views}=home
- const url=await shareURL({floors,name,views,concepts,design,copy:crypto.randomUUID()},password)
+ const {floors,name,views,angles}=home
+ const url=await shareURL({floors,name,views,angles,concepts,design,copy:crypto.randomUUID()},password)
  html('linkbox','<p>Copy the entire link. Some messaging apps shorten long links.</p><textarea id="url" class="outline" readonly></textarea><button id="copy" class="outline">Copy link</button>')
  $('url').value=url
  click('copy',async()=>{try{await navigator.clipboard.writeText(url);$('copy').textContent='Copied'}catch{$('url').select();$('copy').textContent='Use Copy on the selected link'}})

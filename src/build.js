@@ -184,6 +184,7 @@ export function build(plan,design,walk,render,level=0){
  for(let i of [-1,1]){rod([x+i*.405,.63,z-.405],[x+i*.405,.63,z+.405],.032,brass);rod([x-.405,.63,z+i*.405],[x+.405,.63,z+i*.405],.032,brass)}
  }
  function kitchen(){
+ const south=plan.appliancePlacement==="south-start"
  // Range wall faces the island
  let save=parent;parent=group(6,0,0,-Math.PI/2)
  box(0,4,-.69,14,2,.13,'Backsplash')
@@ -191,7 +192,7 @@ export function build(plan,design,walk,render,level=0){
  box(0,2.96,.05,14,.14,2.3,top,.025)
  for(let i of [-3,-2,-1,1,2,3]){
  for(let j=0;j<3;j++)panel(i*2,.72+j*.862,1.04,2,.856)
- if(i===3)continue
+ if(i===3&&!south)continue
  for(let j of [-.5,.5])panel(i*2+j,6.82,.37,1,3.73,oak,-2*j)
  box(i*2,6.82,-.24,1.99,3.74,1.1,oak)
  box(i*2,4.92,.13,1.96,.04,.38,'Light')
@@ -209,6 +210,8 @@ export function build(plan,design,walk,render,level=0){
  box(0,3.074,0,2,.055,1.95,dark,.018)
  for(let i of [-.49,.49])for(let j of [-.48,.48])mesh(new T.TorusGeometry(.336,.01,6,32),i,3.106,j,steel).rotation.x=Math.PI/2
  }else for(let i of [-.48,.48])for(let j of [-.43,.48]){cyl(i,3.08,j,.365,.08,dark);for(let t of [-.2,.2])box(i+t,3.14,j,.04,.08,.74,black)}
+ const rangeWall=parent
+ if(south){parent=save;parent=group(-.205,0,8.74,Math.PI)}
  const integrated=design.Refrigerator===2,side=design.Refrigerator===1,finish=integrated?oak:'Appliances'
  box(6,4.38,0,2.51,8.7,2.27,finish,.04)
  for(let i of [-1,1]){
@@ -222,6 +225,12 @@ export function build(plan,design,walk,render,level=0){
  box(6,.92+i*1.08,1.37,2.15,.062,.12,integrated?brass:steel,.018)}
  else{box(5.33,4.18,1.31,.81,1.36,.04,dark);box(5.33,3.56,1.43,.82,.07,.28,steel)}
  
+ if(south){
+ box(6,9.35,.01,2.53,1.23,2.28,oak)
+ for(let i of [-1,1])panel(6+i*.63,9.35,1.18,1.24,1.22,oak)
+ box(4.69,4.99,0,.095,9.96,2.37,oak)
+ }
+ parent=rangeWall
  for(let i=0;i<3;i++){let x=-4.7+i*.54;cyl(x,3.43,.6,.23,.8-i*.12,'#e6d7bb');cyl(x,3.86-i*.06,.6,.24,.08,brown)}
  for(let i of [0,1]){box(2.6+i*.63,3.78,-.0+.94-i*.16,1,1.49-i*.36,.09,i?brown:'Island',.04).rotation.x=-.14;cyl(2.6+i*.63,4.6-i*.18,.79-i*.16,.11,.38,brown)}
  plant(-2.35,3.04,.48,.65)
@@ -237,9 +246,14 @@ export function build(plan,design,walk,render,level=0){
  plant(-2.48,3.062,-2.94,1.05)
  cyl(-2.3,3.22,2.85,.63,.29,'#836345',.34)
  for(let j=0;j<6;j++)ball(-2.3+.38*Math.sin(j*2),3.42+rng()*.1,2.85+.32*Math.cos(j*2),.18,.17,.18,j%2?'#9d9c36':'#d5a43c')
- box(-3.3,1.55,8.74,8.4,2.73,1.9,oak);box(-3.3,2.99,8.74,8.48,.14,2.1,top)
+ const span=south?5.70:8.4,center=.81-span/2
+ box(center,1.55,8.74,span,2.73,1.9,'Bar cabinet');box(center,2.99,8.74,span+.05,.14,2.1,top)
  if(design.Dishwasher){box(.52,1.51,-2.88,.12,2.72,2.16,'Appliances');box(.61,2.62,-2.88,.1,.18,2.11,black);box(.65,2.36,-2.88,.13,.08,1.9,steel)}
- for(let j=0;j<4;j++){box(-6.44+j*2.08,1.56,7.76,2.05,2.62,.1,'Bar cabinet');box(-6.44+j*2.08,2.69,7.66,.8,.05,.1,brass)}
+ const count=south?3:4
+ parent=group(center,0,7.75,Math.PI)
+ for(let j=0;j<count;j++)panel((j-(count-1)/2)*span/count,1.56,0,span/count,2.62,'Bar cabinet')
+ parent=save
+ if(south){plant(-3.83,3.08,8.6,.68);box(-.6,4.01,8.98,1.85,1.83,1.22,'Appliances',.07);box(-.6,4,8.35,1.65,1.46,.07,dark,.045);cyl(-.6,3.41,8.16,.21,.42,white)}
  }
  function bed(){
  for(let i of [-1,0,1]){
@@ -290,7 +304,7 @@ export function build(plan,design,walk,render,level=0){
  box(0,4.9,-9.6,6.1,9.8,1.52,'Fireplace surround');box(0,2,-8.8,5.7,2.5,.16,dark)
  for(let j=0;j<9;j++)rod([-2.3+j*.5,1.04,-8.63],[-1.62+j*.4,1.23,-8.58],.1,'#584536')
  box(0,3.66,-8.69,6.3,.26,.68,'Mantel');box(0,6.57,-8.74,5.86,3.3,.21,black)
- plant(8,0,-8,2.2)},
+ plant(8,0,7,2.2)},
  closet(){for(let i of [-1,1]){let s=parent;parent=group(i*6,0,0,-i*Math.PI/2);shelves();parent=s}stool(0,0,1.5)},
  bath(){ball(-3.7,.99,-2.4,1.51,1.06,2.87,white);ball(-3.7,1.65,-2.4,1.23,.54,2.36,'#bed2cd')
  for(let i of [-4.5,.3]){let s=parent;parent=group(4.61,0,i,-Math.PI/2);vanity();parent=s}

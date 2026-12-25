@@ -7,3 +7,4 @@
 @media(max-width:600px){#reference{top:auto;bottom:75px;font-size:12px}}
 #versions{margin-top:12px;max-height:36vh;overflow:auto}.version{border-top:1px solid var(--line);padding:12px 2px 4px;overflow-wrap:anywhere}.version button{font-size:12px}.version button:first-child{color:var(--green);font-weight:800}.version button:last-child{color:#944537}#name{width:65%}textarea{resize:none;height:66px}#concepts{color:var(--green)}@media(max-width:760px){#concepts{padding:6px}#project{max-width:102px}#modes button{padding:5px}}@media(max-width:380px){.brand{display:none}}
 @media(max-width:1290px){#concepts span{display:none}}@media(max-width:1160px){#modes button{font-size:0;gap:0}}@media(max-width:760px){#concepts{gap:0}}dialog:has(#modal img:not(#paper img)){width:min(980px,96vw)}#clearAccent{font-size:12px;color:#49685b}
+body.flat #plan{background:#edece7}body.flat #tools{display:none}
