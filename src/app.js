@@ -238,6 +238,7 @@ function settingsPanel(){
  click('resetFinish',()=>{let x={...design.settings};delete x[key];set('settings',x)})}
 
 function panel(i){
+ expanded=$("inside").querySelector(".editor")?.open??expanded
  tab=i;segment('tabs',[['Finishes'],['Fixtures'],['Lighting']],tab,panel)
  if(!i){
  let list=Object.keys(options).sort((x,y)=>x.localeCompare(y)),value=materialValue(),current=value.split('|')
