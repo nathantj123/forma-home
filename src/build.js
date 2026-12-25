@@ -1,4 +1,5 @@
 import {asset} from './assets.js'
+import {bathItems} from './review.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -46,7 +47,7 @@ options['Shower floor']=[...options['Bath flooring']]
 options['Drawer hardware']=options.Hardware
 options['Vanity hardware']=options.Hardware
 const pulls=['Bar','Round knob','Square knob','Mushroom','T-bar','Cup pull','Edge pull','Ring','Push to open']
-export const fixtureChoices={Refrigerator:['French door','Side by side','Panel ready'],Cooktop:['Gas','Induction'],'Range hood style':['Plaster box','Chimney','Paneled'],Dishwasher:['Integrated','Exposed controls'],Sink:['Single bowl','Double bowl'],Pendants:['Dome','Globe','Cone','Brass dome'],Faucet:['Arched','Square'],'Cabinet handles':pulls,'Drawer pulls':pulls,'Vanity pulls':pulls,'Hardware size':['Standard','Small','Large'],'Cabinet fronts':['Flat','Shaker','Slim Shaker','Raised panel','Glass inset'],'Upper panels':['Smoked glass','Solid','Clear glass'],Mirror:['Round','Rectangle'],'Basin style':['Vessel','Undermount'],'Shower head':['Rain','Square rain'],'Island edge':['Waterfall','Overhang'],'Stool style':['Upholstered','Backless'],'Laundry style':['Front load','Top load']}
+export const fixtureChoices={Refrigerator:['French door','Side by side','Panel ready'],Cooktop:['Gas','Induction'],'Range hood style':['Plaster box','Chimney','Paneled'],Dishwasher:['Integrated','Exposed controls'],Sink:['Single bowl','Double bowl'],Pendants:['Dome','Globe','Cone','Brass dome'],Faucet:['Arched','Square'],'Cabinet handles':pulls,'Drawer pulls':pulls,'Vanity pulls':pulls,'Hardware size':['Standard','Small','Large'],'Cabinet fronts':['Flat','Shaker','Slim Shaker','Raised panel','Glass inset'],'Upper panels':['Smoked glass','Solid','Clear glass'],'Tub shape':['Oval','Soft rectangle'],Mirror:['Round','Rectangle'],'Basin style':['Vessel','Undermount'],'Shower head':['Rain','Square rain'],'Island edge':['Waterfall','Overhang'],'Stool style':['Upholstered','Backless'],'Laundry style':['Front load','Top load']}
 export const defaults=()=>Object.fromEntries([...Object.entries(options).map(([k,v])=>[k,v[0]]),...Object.keys(fixtureChoices).map(k=>[k,0]),['day',0],['brightness',100],['lamps',true]])
 const loader=new T.TextureLoader(),maps={}
 export function finish(material,value,render,setting={},fabrics={}){
@@ -71,16 +72,17 @@ export function finish(material,value,render,setting={},fabrics={}){
  material.needsUpdate=true
 }
 export function build(plan,design,walk,render,level=0,fabrics={}){
- const root=new T.Group(),mats={},ceil=new T.Group(),batches=new Map(),stairBelow=new T.Group()
+ const root=new T.Group(),mirrors=[],mats={},ceil=new T.Group(),batches=new Map(),stairBelow=new T.Group()
  let parent=root,section=root,height=plan.height,seed=41
  const rng=()=> (seed=seed*16807%2147483647)/2147483647
  root.add(ceil)
  function material(k){
  if(!mats[k]){
- let metal=['Hardware','Appliances','Faucet finish','Pendant finish','Shower fittings','Laundry appliances','Door hardware','Stair railing','Sink finish','#b4b4b2','#383734'].includes(k)
+ let metal=['Drawer hardware','Vanity hardware','Hardware','Appliances','Faucet finish','Pendant finish','Shower fittings','Laundry appliances','Door hardware','Stair railing','Sink finish','#b4b4b2','#383734'].includes(k)
  let m=mats[k]=new T.MeshStandardMaterial({roughness:metal?.29:k==='Counters'?.26:.77,metalness:metal?.82:0})
  m.name=k;if(k==='#edeff1'){m.metalness=1;m.roughness=.045}if(k==='Appliances'||k==='#b4b4b2'){m.metalness=.55;m.roughness=.35}
  if(k.startsWith('accent:'))finish(m,design.accents[k.slice(7)],render,design.settings?.[k],fabrics);else if(options[k])finish(m,design[k],render,design.settings?.[k],fabrics)
+ else if(k==='Glass'){m.color.set('#b9e0dd');m.transparent=true;m.opacity=.14;m.roughness=.09;m.depthWrite=false;m.side=T.DoubleSide}
  else if(k==='Light'){m.color.set('#fff7e4');m.emissive.set('#ffda91');m.emissiveIntensity=design.lamps?2:0}
  else m.color.set(k==='Concrete'?'#c1b8a8':k)
  }
@@ -95,8 +97,8 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  for(let i=0;i<p.count;i++)uv.setXY(i,u+(Math.abs(n.getX(i))>.6?p.getZ(i):p.getX(i))/s,v+(Math.abs(n.getY(i))>.6?p.getZ(i):p.getY(i))/s)
  }
  return mesh(geo,x,y,z,k)}
- const cyl=(x,y,z,r,h,k,b=r)=>mesh(new T.CylinderGeometry(r,b,h,32),x,y,z,k)
- function ball(x,y,z,a,b,c,k){let o=mesh(new T.SphereGeometry(1,20,14),x,y,z,k);o.scale.set(a,b,c);return o}
+ const cyl=(x,y,z,r,h,k,b=r)=>mesh(new T.CylinderGeometry(r,b,h,r<.04?10:32),x,y,z,k)
+ function ball(x,y,z,a,b,c,k){let o=mesh(new T.SphereGeometry(1,a<=.07?7:20,a<=.07?5:14),x,y,z,k);o.scale.set(a,b,c);return o}
  function rod(a,b,r,k){let v=new T.Vector3(...b).sub(new T.Vector3(...a)),o=cyl(...a,r,v.length(),k);o.position.addScaledVector(v,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o}
  const brass='Hardware',oak='Cabinetry',top='Counters',linen='Upholstery',dark='#252522',white='#fffaf1',steel='#b4b4b2',brown='#855531',black='#383734'
  for(let [x,z,a,b,k] of plan.slabs)box((x+a)/2,-.08,(z+b)/2,a-x,.16,b-z,k==='Concrete'?'Garage & porch':k||'Flooring')
@@ -146,8 +148,8 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  left=center+2.5}
  wall(left,length,base||10,h);parent=root;continue}
  let last=0
- for(let [p,w,s,style,head=8,swing] of gaps){
- let mid=p-(x===a?z:z===b?x:0),l=mid-w/2,r=mid+w/2,t=Math.min(h,head)
+ for(let [p,w,s=0,style,head=8,swing] of [...gaps].sort(([p],[q])=>(p-q)*(x===a?b-z:z===b?a-x:1))){
+ let mid=x===a?(p-z)*Math.sign(b-z):z===b?(p-x)*Math.sign(a-x):p,l=mid-w/2,r=mid+w/2,t=Math.min(h,head)
  wall(last,l,base,h);wall(l,r,t,h);wall(l,r,base,s)
  let k=s?'Window frames':'Trim'
  for(let j of [l,r])box(j,(t+s)/2,0,.105,t-s,.44,k)
@@ -192,10 +194,10 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  let leaf=ball(X*t+.1*Math.cos(B),.6+(Y-.6)*t+.07,Z*t+.1*Math.sin(B),.07,.20,.027,['#59622e','#79803b','#405326','#889654'][i%4]);leaf.rotation.order='YXZ';leaf.rotation.y=-B;leaf.rotation.z=-1.12+rng()*.6}
  }parent=save}
  function pendant(x,z,y=6.4){
- cyl(x,(height+y)/2,z,.023,height-y,black);cyl(x,height-.05,z,.22,.1,brass);cyl(x,y+.35,z,.11,.45,brass)
+ cyl(x,(height+y)/2,z,.023,height-y,black);cyl(x,height-.05,z,.22,.1,'Pendant finish');cyl(x,y+.35,z,.11,.45,'Pendant finish')
  let type=design.Pendants
- if(type===0||type===3){let shade=mesh(new T.SphereGeometry(.78,40,16,0,Math.PI*2,0,1.52),x,y-.28,z,type===3?'Pendant finish':'#30302b');shade.scale.y=.82;cyl(x,y-.26,z,.784,.046,brass)}
- if(type===2)cyl(x,y,z,.22,.85,'#d3b791',.75)
+ if(type===0||type===3){let shade=mesh(new T.SphereGeometry(.78,40,16,0,Math.PI*2,0,1.52),x,y-.28,z,type===3?'Pendant finish':'#30302b');shade.scale.y=.82;cyl(x,y-.26,z,.784,.046,'Pendant finish')}
+ if(type===2)cyl(x,y,z,.22,.85,'Pendant finish',.75)
  ball(x,y-.26,z,type===1?.57:.28,type===1?.57:.22,type===1?.57:.28,'Light')
  }
  function tap(x,y,z){
@@ -212,12 +214,17 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  }
  function panel(x,y,z,w,h,k=oak,side=0){
  box(x,y,z,w-.018,h-.025,.1,k,.018)
- if(design['Cabinet fronts']){
+ const upperGlass=(y>8.8||height<=9&&y===6.82&&k===oak)&&design['Upper panels']!==1
+ if(design['Cabinet fronts']||upperGlass){
  frame(x,y,z+.076,w-.035,h-.043,k)
- if(y>8.8&&design['Upper panels']!==1||design['Cabinet fronts']===4&&h>3)box(x,y,z+.056,w-.39,h-.41,.012,design['Upper panels']===2?'#a49c8e':'#655b4e')
+ const inset=design['Cabinet fronts']===4&&h>2
+ if(upperGlass||inset){
+ box(x,y,z+.056,w-.39,h-.41,.012,design['Upper panels']===2?'#a49c8e':'#655b4e')
+ if(inset)box(x,y,z+.076,w-.33,.06,.045,k)
+ }
  else if(design['Cabinet fronts']===3)box(x,y,z+.072,w-.41,h-.43,.063,k,.03)
  }
- let X=x+side*(w/2-.19),Y=y+(h>4&&side?-1.2:side?-.99:h<1.5?0:h/2-.21)
+ let X=x+side*(w/2-.19),Y=y+(h>4&&side?-1.2:side?(y<3?.79:-.99):h<1.5?0:h/2-.21)
  let vanity=k==='Vanity',drawer=h<1.5&&y<4,key=vanity?'Vanity pulls':drawer?'Drawer pulls':'Cabinet handles'
  let type=design[key],m=vanity?'Vanity hardware':drawer?'Drawer hardware':brass,size=[1,.72,1.28][design['Hardware size']]
  let origin=parent;parent=group(X,Y,z+.11);parent.scale.setScalar(size)
@@ -245,12 +252,13 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  const topHeight=Math.min(10,height)
  // Range wall faces the island
  let save=parent;parent=group(6,0,0,-Math.PI/2)
- box(0,4,-.69,14,2,.13,'Backsplash')
- box(0,1.58,.02,14,2.72,1.93,oak)
- box(0,2.96,.05,14,.14,2.3,top,.025)
+ box(south?0:-1.15,4,-.69,south?14:11.7,2,.13,'Backsplash')
+ box(south?0:-1.15,1.58,.02,south?14:11.7,2.72,1.93,oak)
+ box(south?0:-1.15,.115,0,south?13.94:11.64,.23,1.58,oak)
+ box(south?0:-1.15,2.96,.05,south?14:11.7,.14,2.3,top,.025)
  for(let i of [-3,-2,-1,1,2,3]){
- for(let j=0;j<3;j++)panel(i*2,.72+j*.862,1.04,2,.856)
  if(i===3&&!south)continue
+ for(let j=0;j<3;j++)panel(i*2,.72+j*.862,1.04,2,.856)
  for(let j of [-.5,.5])panel(i*2+j,6.82,.37,1,3.73,oak,-2*j)
  box(i*2,6.82,-.24,1.99,3.74,1.1,oak)
  box(i*2,4.92,.13,1.96,.04,.38,'Light')
@@ -262,7 +270,7 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  }else box(0,8.8,-.14,14,.4,1.42,oak)
  if(design['Range hood style']===1){box(0,7,.08,1.23,3.6,1.16,'Appliances',.045);cyl(0,5.45,.08,.72,.63,'Appliances',1.23)}
  else if(design['Range hood style']===2){box(0,6.83,-.21,2,3.74,1.22,oak);for(let j of [-1,1])panel(j*.5,6.83,.52,1,3.72,oak,-j)}
- else box(0,6.83,.08,2.03,3.74,1.85,'Range hood',.07);box(0,5.04,.12,2.49,.18,2,brass)
+ else box(0,6.83,.08,2.03,3.74,1.85,'Range hood',.07);box(0,5.04,.12,2.49,.18,2,'Range hood')
  box(0,1.59,.17,2.03,2.9,2.16,'Appliances',.04);box(0,1.39,1.27,1.85,1.84,.05,dark,.04)
  box(0,2.32,1.38,1.87,.085,.14,steel,.03)
  for(let i=-2;i<3;i++)cyl(i*.381,2.72,1.34,.115,.16,black).rotation.x=Math.PI/2
@@ -272,8 +280,9 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  }else for(let i of [-.48,.48])for(let j of [-.43,.48]){cyl(i,3.08,j,.365,.08,dark);for(let t of [-.2,.2])box(i+t,3.14,j,.04,.08,.74,black)}
  const rangeWall=parent
  if(south){parent=save;parent=group(-.205,0,8.74,Math.PI)}
+ else parent=group(0,0,.34)
  const integrated=design.Refrigerator===2,side=design.Refrigerator===1,finish=integrated?oak:'Appliances'
- box(6,4.38,0,2.51,8.7,2.27,finish,.04)
+ box(6,4.33,0,2.51,8.62,2.27,finish,.04)
  for(let i of [-1,1]){
  if(integrated)panel(6+i*.62,5.4,1.23,1.24,6.33,oak,-i)
  else{
@@ -297,20 +306,43 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  for(let i of [0,1]){box(2.6+i*.63,3.78,-.0+.94-i*.16,1,1.49-i*.36,.09,i?brown:'Island',.04).rotation.x=-.14;cyl(2.6+i*.63,4.6-i*.18,.79-i*.16,.11,.38,brown)}
  plant(-2.35,3.04,.48,.65)
  parent=save
- box(-1.5,1.54,0,3.8,2.71,8.58,'Island')
- for(let i=0;i<76;i++)box(-3.42,1.54,i*.112-.0-4.2,.08,2.7,.059,'Island')
- box(-1.85,2.967,0,5.07,.19,8.9,'Island top',.034)
- if(!design['Island edge'])for(let i of [-1,1])box(-1.85,1.49,i*4.36,5.06,2.98,.16,'Island top',.025)
- box(-.75,3.07,.55,1.87,.049,2.5,steel,.02);box(-.75,3.1,.55,1.63,.03,2.27,'Sink finish');if(design.Sink)box(-.75,3.13,.55,1.64,.045,.085,steel)
+ const island='Island top'
+ box(-1.5,.08,0,3.55,.16,8.43,'Island')
+ box(-1.5,1.14,0,3.8,1.97,8.58,'Island')
+ box(.3,2.49,0,.2,.79,8.58,'Island')
+ for(let side of [-1,1])box(-.68,2.49,side*4.22,1.92,.79,.14,'Island')
+ box(-2.58,2.49,0,1.64,.79,8.58,'Island')
+ for(let i=0;i<76;i++)box(-3.42,1.54,i*.112-4.2,.08,2.7,.059,'Island')
+ // Cut the sink aperture through the worktop so the bowls sit below it.
+ box(-2.9375,2.967,0,2.895,.19,8.9,island)
+ box(.3375,2.967,0,.695,.19,8.9,island)
+ for(let s of [-1,1]){
+ const depth=3.4-s*.55
+ box(-.75,2.967,s*(4.45-depth/2),1.48,.19,depth,island)
+ if(!design['Island edge'])box(-1.85,1.49,s*4.36,5.06,2.98,.16,island,.025)
+ }
+ if(design.Sink){
+ for(let i of [-1,1])vessel(-.75,2.28,.55+i*.54,1.65,1.08,.8,'Sink finish',.22)
+ box(-.75,3.05,.55,1.61,.06,.09,'Sink finish')
+ }else vessel(-.75,2.28,.55,1.65,2.25,.8,'Sink finish',.22)
  let p=parent;parent=group(-1.76,3.06,.55,Math.PI/2);tap(0,0,0);parent=p
+ parent=group(.462,0,0,Math.PI/2)
+ for(let x of [-3.265,-1.235,.795])panel(x,1.54,0,2.02,2.64,'Island')
+ if(design.Dishwasher){
+ box(3.05,1.51,0,2.44,2.72,.12,'Appliances',.025)
+ box(3.05,2.62,.08,2.38,.18,.1,black)
+ box(3.05,2.36,.18,1.9,.08,.13,steel,.02)
+ }else panel(3.05,1.54,0,2.44,2.64,'Island')
+ parent=save
  for(let i of [-2.74,0,2.74]){stool(-4.8,i);if(!design['Stool style'])box(-5.44,2.58,i,.34,1.52,1.42,'Stool fabric',.165).rotation.z=.13}
  for(let i of [-2.1,2.1])pendant(-2.05,i,6.67)
  plant(-2.48,3.062,-2.94,1.05)
  cyl(-2.3,3.22,2.85,.63,.29,'#836345',.34)
  for(let j=0;j<6;j++)ball(-2.3+.38*Math.sin(j*2),3.42+rng()*.1,2.85+.32*Math.cos(j*2),.18,.17,.18,j%2?'#9d9c36':'#d5a43c')
  const span=south?5.70:8.4,center=.81-span/2
+ box(center,.1,8.74,span-.15,.2,1.65,'Bar cabinet')
  box(center,1.55,8.74,span,2.73,1.9,'Bar cabinet');box(center,2.99,8.74,span+.05,.14,2.1,top)
- if(design.Dishwasher){box(.52,1.51,-2.88,.12,2.72,2.16,'Appliances');box(.61,2.62,-2.88,.1,.18,2.11,black);box(.65,2.36,-2.88,.13,.08,1.9,steel)}
+
  const count=south?3:4
  parent=group(center,0,7.75,Math.PI)
  for(let j=0;j<count;j++)panel((j-(count-1)/2)*span/count,1.56,0,span/count,2.62,'Bar cabinet')
@@ -335,26 +367,125 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  for(let i=0;i<6;i++)box(0,.35+i*1.48,0,7,.12,1.73,'Shelving')
  for(let i of [-1,1])box(i*3.44,3.92,0,.14,7.8,1.75,'Shelving')
  for(let i=0;i<14;i++){let y=.42+Math.floor(i/3)*1.48,x=i%3*2.1-2.1;box(x,y+.45,0,1.69,.9,1.52,i%2?'#c9ad83':linen,.08);box(x,y+.63,.77,.48,.09,.03,dark)}}
- function vanity(){box(0,1.4,0,2.82,2.8,1.7,'Vanity');for(let i of [-1,1])panel(i*.7,1.4,.91,1.4,2.68,'Vanity',-i);box(0,2.92,0,2.89,.2,1.94,'Vanity top');ball(0,3.02,.17,.93,design['Basin style']?.035:.26,.57,'Bath ceramics');tap(0,3,-.68);if(design.Mirror){box(0,5.56,-.87,2.52,3.15,.1,brass,.035);box(0,5.56,-.79,2.39,3.02,.08,'#edeff1',.03);return}cyl(0,5.56,-.87,1.28,.12,brass).rotation.x=Math.PI/2;cyl(0,5.56,-.78,1.2,.08,'#edeff1').rotation.x=Math.PI/2}
- function toilet(){cyl(0,.71,0,.65,1.41,'Bath ceramics',.44);box(0,1.5,0,1.41,.2,1.96,'Bath ceramics',.1);box(0,1.69,-.86,1.49,1.98,.65,'Bath ceramics',.12)}
- function tub(){
- box(0,.92,0,3.12,1.78,4.76,'Bath ceramics',.12)
- box(0,1.81,0,2.72,.035,4.37,'#c6d5d3',.017)
- for(let i of [-1,1])box(i*1.46,1.86,0,.21,.16,4.76,'Bath ceramics',.065)
- for(let i of [-1,1])box(0,1.86,i*2.28,2.92,.16,.21,'Bath ceramics',.065)
- box(-1.52,5,0,.1,6.24,4.76,'Shower tile')
- box(0,5,-2.34,3.12,6.24,.08,top)
- rod([0,2.2,-2.27],[0,7,-2.27],.04,'Shower fittings')
- rod([0,7,-2.27],[0,7,-1.3],.045,'Shower fittings')
- if(design['Shower head'])box(0,6.93,-1.3,.88,.09,.88,'Shower fittings');else cyl(0,6.93,-1.3,.38,.105,'Shower fittings')
- rod([0,2.44,-2.27],[0,2.44,-1.67],.077,'Shower fittings')
- cyl(0,3.36,-2.22,.19,.11,'Shower fittings').rotation.x=Math.PI/2
+ // Revolve the profile from the outside foot over the rim to the drain.
+ // A shallow superellipse gives the alcove bath and sink softly squared corners.
+ function vessel(x,y,z,w,d,h,k,power=1){
+ const points=[],uv=[],indices=[],steps=64
+ const profile=[[.78,0],[.87,.04],[.98,.82],[1,.96],[.99,1],[.91,1],[.89,.97],[.87,.84],[.75,.26],[.7,.18],[.61,.15],[0,.15]]
+ const curve=n=>Math.sign(n)*Math.abs(n)**power
+ for(let [j,[r,t]] of profile.entries()){
+ for(let i=0;i<=steps;i++){
+ const a=2*Math.PI*i/steps
+ points.push(w/2*r*curve(Math.cos(a)),h*t,d/2*r*curve(Math.sin(a)))
+ uv.push(i/steps,j/(profile.length-1))
+ if(i===steps||j===profile.length-1)continue
+ const v=j*(steps+1)+i,next=v+steps+1
+ indices.push(v,next,v+1,next,next+1,v+1)
+ }}
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(points,3))
+ g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ g.setIndex(indices);g.computeVertexNormals()
+ mesh(g,x,y,z,k)
+ cyl(x,y+.15*h+.01,z,Math.min(.115,w*.08),.02,steel)
  }
- function shower(){box(0,.12,0,3.3,.23,4.8,top);box(-1.59,4,0,.09,8,4.8,'Shower tile');box(0,4,-2.36,3.26,8,.07,'Shower tile');box(0,4,2.36,3.26,8,.07,'Shower tile');box(0,.255,0,3.2,.02,4.6,'Shower floor');box(.2,.28,.3,.38,.03,.38,dark);rod([-1.49,2,0],[-1.49,7,0],.05,'Shower fittings');rod([-1.49,7,0],[0,7,0],.05,'Shower fittings');if(design['Shower head'])box(0,6.91,0,1.12,.09,1.12,'Shower fittings');else cyl(0,6.91,0,.5,.1,'Shower fittings')
- for(let i of [-1,1])rod([1.59,0,i*2.35],[1.59,7.7,i*2.35],.045,brass);box(1.59,7.7,0,.08,.08,4.78,dark)}
+ function vanity(){
+ const under=design['Basin style']===1
+ box(0,1.28,0,2.82,2.51,1.7,'Vanity')
+ for(let i of [-1,1])panel(i*.7,1.4,.91,1.4,2.68,'Vanity',-i)
+ if(under){
+ for(let s of [-1,1]){
+ box(s*1.165,2.92,0,.56,.2,1.94,'Vanity top')
+ box(0,2.92,.13+s*(.75-s*.065),1.77,.2,.44-s*.13,'Vanity top')
+ }
+ vessel(0,2.48,.13,1.94,1.22,.54,'Bath ceramics',.36)
+ }else{
+ box(0,2.92,0,2.89,.2,1.94,'Vanity top',.025)
+ vessel(0,3.02,.13,1.8,1.1,.42,'Bath ceramics')
+ }
+ tap(0,3.02,-.65)
+ const anchor=new T.Object3D()
+ anchor.position.set(0,5.56,design.Mirror?-.745:-.735)
+ parent.add(anchor);mirrors.push(anchor)
+ const rim='Vanity hardware'
+ if(design.Mirror){
+ box(0,5.56,-.87,2.52,3.15,.1,rim,.035)
+ box(0,5.56,-.79,2.39,3.02,.08,'#edeff1',.03)
+ }else{
+ cyl(0,5.56,-.87,1.28,.12,rim).rotation.x=Math.PI/2
+ cyl(0,5.56,-.78,1.2,.08,'#edeff1').rotation.x=Math.PI/2
+ }
+ box(0,7.49,-.82,.46,.23,.18,rim,.035)
+ rod([-1,7.49,-.67],[1,7.49,-.67],.078,'Light')
+ }
+ function toilet(){
+ const k='Bath ceramics'
+ cyl(0,.36,-.09,.44,.7,k,.49).scale.z=1.42
+ ball(0,.92,.09,.69,.49,.94,k)
+ cyl(0,1.34,.1,.68,.095,k).scale.z=1.37
+ cyl(0,1.423,.1,.69,.065,k).scale.z=1.38
+ box(0,1.79,-.86,1.44,1.56,.65,k,.12)
+ box(0,2.57,-.86,1.49,.09,.7,k,.044)
+ cyl(0,2.625,-.86,.1,.03,steel)
+ }
+ function freestandingTub(){
+ vessel(0,.015,0,3,5.7,1.98,'Bath ceramics',design['Tub shape']?.48:1)
+ const k='Faucet finish'
+ cyl(-1.64,.08,0,.17,.15,k)
+ cyl(-1.64,1.35,0,.076,2.68,k)
+ rod([-1.64,2.68,0],[-.82,2.68,0],.078,k)
+ cyl(-.82,2.6,0,.08,.24,k)
+ rod([-1.64,2.36,0],[-1.64,2.36,.29],.044,k)
+ }
+ function mixer(x,y,z,rotation=0){
+ const origin=parent;parent=group(x,y,z,rotation)
+ cyl(0,0,0,.215,.105,'Shower fittings').rotation.x=Math.PI/2
+ cyl(0,0,.095,.094,.12,'Shower fittings').rotation.x=Math.PI/2
+ rod([0,0,.155],[0,-.27,.155],.039,'Shower fittings')
+ parent=origin
+ }
+ function head(x,y,z){
+ const k='Shower fittings'
+ if(design['Shower head'])box(x,y,z,.93,.09,.93,k,.025)
+ else cyl(x,y,z,.46,.1,k)
+ for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)if(i*i+j*j<=6)cyl(x+i*.15,y-.054,z+j*.15,.02,.016,steel)
+ }
+ function tub(){
+ const k='Shower fittings'
+ vessel(0,.02,0,3.12,4.76,1.78,'Bath ceramics',.25)
+ box(1.48,.87,0,.14,1.71,4.76,'Bath ceramics',.04)
+ for(let i of [-1,1])box(0,.87,2.3*i,3.08,1.71,.14,'Bath ceramics',.04)
+ box(-1.52,4.9,0,.1,6.24,4.76,'Shower tile')
+ for(let i of [-1,1])box(0,4.9,i*2.34,3.12,6.24,.08,'Shower tile')
+ rod([0,2.2,-2.21],[0,7,-2.21],.04,k)
+ rod([0,7,-2.21],[0,7,-1.3],.045,k)
+ head(0,6.93,-1.3)
+ rod([0,2.44,-2.27],[0,2.44,-1.67],.077,k)
+ cyl(0,2.36,-1.67,.078,.2,k)
+ mixer(0,3.36,-2.23)
+ }
+ function shower(){
+ const k='Shower fittings'
+ box(0,.12,0,3.3,.23,4.8,'Shower tile')
+ box(-1.59,4,0,.09,8,4.8,'Shower tile')
+ for(let s of [-1,1])box(0,4,s*2.36,3.26,8,.07,'Shower tile')
+ box(0,.255,0,3.2,.02,4.6,'Shower floor')
+ box(.2,.28,.3,.38,.03,.38,steel)
+ for(let i=-2;i<=2;i++)box(.2+i*.063,.298,.3,.024,.01,.29,dark)
+ rod([-1.44,3.6,0],[-1.44,7,0],.05,k)
+ rod([-1.44,7,0],[0,7,0],.05,k)
+ head(0,6.91,0);mixer(-1.475,3.6,0,Math.PI/2)
+ for(let s of [-1,1])rod([1.59,0,s*2.31],[1.59,7.7,s*2.31],.045,k)
+ box(1.59,7.7,0,.08,.08,4.7,k)
+ box(1.55,.34,0,.17,.2,4.65,'Shower tile')
+ box(1.59,4,-1.16,.035,7.2,2.28,'Glass')
+ box(1.59,4,1.16,.035,7.2,2.28,'Glass')
+ for(let y of [3,4.25])rod([1.52,y,.24],[1.74,y,.24],.033,k)
+ rod([1.74,3,.24],[1.74,4.25,.24],.035,k)
+ }
  function bench(){box(0,.83,0,6.9,1.64,1.75,oak);box(0,1.76,0,6.93,.22,1.82,linen,.09);for(let i=-2;i<=2;i++)cyl(i*1.27,5.67,-.83,.08,.29,brass).rotation.x=Math.PI/2}
  function art(){box(0,5.3,0,4,4.8,.1,brown);box(0,5.3,.07,3.8,4.6,.04,linen);ball(-.42,5.79,.1,1.12,1.12,.02,'#bc8156');box(.67,4.2,.13,1.7,2.1,.04,'#54583d')}
- const items={kitchen,bed,shelves,vanity,toilet,shower,bench,art,plant:()=>plant(0,0,0,2.28),
+ const items={kitchen,bed,shelves,vanity,toilet,shower,tub,bathtub:tub,freestandingTub,bench,art,plant:()=>plant(0,0,0,2.28),
  dining(){
  box(0,2.54,0,7.7,.26,3.45,'Dining table',.12)
  for(let i of [-1,1]){cyl(i*2.43,1.23,0,.65,2.46,'Dining table',.84)
@@ -368,9 +499,13 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(0,3.66,-8.69,6.3,.26,.68,'Mantel');box(0,6.57,-8.74,5.86,3.3,.21,black)
  plant(8,0,7,2.2)},
  closet(){for(let i of [-1,1]){let s=parent;parent=group(i*6,0,0,-i*Math.PI/2);shelves();parent=s}stool(0,0,1.5)},
- bath(){ball(-3.7,.99,-2.4,1.51,1.06,2.87,white);ball(-3.7,1.65,-2.4,1.23,.54,2.36,'#bed2cd')
- for(let i of [-4.5,.3]){let s=parent;parent=group(4.61,0,i,-Math.PI/2);vanity();parent=s}
- let s=parent;parent=group(-3.7,0,4);shower();parent=s},
+ bath(){
+ for(const [kind,x,z,r=0] of bathItems){
+ const origin=parent
+ parent=group(x,0,z,r*Math.PI/2)
+ items[kind]()
+ parent=origin
+ }},
  desk(){
  let blue='Office built-ins'
  box(0,4.95,-2.45,11,9.9,.22,blue);box(0,7,-2.18,5.2,.18,.82,blue);box(0,8.65,-2.18,5.2,.18,.82,blue)
@@ -384,7 +519,7 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  ball(i*3.97+.59,y+.39,-1.6,.36,.34,.35,linen)}}
  box(0,2.51,0,7,.19,2.65,oak);for(let i of [-1,1])box(i*2.72,1.2,0,1.43,2.4,2.6,oak)
  box(0,3.99,0,2.74,1.68,.15,dark);cyl(0,2.93,0,.1,.8,steel);plant(2.55,2.61,0,.52);stool(0,2.2,1.55)},
- laundry(){for(let i of [-1,1]){box(i*1.4,1.58,0,2.7,3.16,2.73,'Laundry appliances',.08);if(design['Laundry style']){box(i*1.4,3.18,.08,2.38,.07,2.12,dark,.03);box(i*1.4,3.4,-1.13,2.54,.44,.28,steel)}else{cyl(i*1.4,1.43,1.38,.93,.18,steel).rotation.x=Math.PI/2;cyl(i*1.4,1.43,1.49,.77,.12,dark).rotation.x=Math.PI/2}box(i*1.4,6,0,2.74,3,1.52,oak)}},
+ laundry(){for(let i of [-1,1]){box(i*1.4,1.58,0,2.7,3.16,2.73,'Laundry appliances',.08);if(design['Laundry style']&&i===-1){box(i*1.4,3.18,.08,2.38,.07,2.12,dark,.03);box(i*1.4,3.4,-1.13,2.54,.44,.28,steel)}else{box(i*1.4,2.84,1.37,2.53,.44,.065,steel,.02);cyl(i*1.4,2.84,1.46,.14,.13,dark).rotation.x=Math.PI/2;cyl(i*1.4,1.43,1.38,.93,.18,steel).rotation.x=Math.PI/2;cyl(i*1.4,1.43,1.49,.77,.12,dark).rotation.x=Math.PI/2}box(i*1.4,6,-.55,2.74,3,1.52,oak);for(let j of [-1,1])panel(i*1.4+j*.685,6,.265,1.37,2.98,oak,-j)}},
  stairs(){
  const stair=plan.stair||plan.stairBelow
  if(stair){
@@ -408,7 +543,14 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  box(6.47,10.76,-1.77,13.12,1.45,.21,'Walls')
  rod([0,3.45,-1.6],[9.7,11.97,-1.6],.092,brown)}
  }
- for(let [name,x,z,r=0,s=1] of plan.items){parent=group(x,0,z,r*Math.PI/2);if(!plan.tiles&&name==='bed'&&plan.walls.some(([l,t,a,b,gaps])=>t===b&&gaps?.some(([p])=>Math.abs(p-x)<3&&z-t>0&&z-t<5))){parent.rotation.y=-Math.PI/2;parent.position.set(x+2.98,0,z+2.6)}parent.scale.setScalar(name==='plant'?s*.68:s);if(name==='shower'&&(plan.tiles?level>0:plan.height===9))tub();else items[name]();parent=root}
+ for(let [name,x,z,r=0,s=1] of plan.items){
+ if(!Object.hasOwn(items,name))continue
+ parent=group(x,0,z,r*Math.PI/2)
+ parent.scale.setScalar(name==='plant'?s*.68:s)
+ if(name==='stairs')parent.scale.y=1 // The rise is fixed by the spacing between floors.
+ items[name]()
+ parent=root
+ }
  if(plan.stairBelow){
  const {x,z,width,rise}=plan.stairBelow
  parent=stairBelow
@@ -426,9 +568,9 @@ export function build(plan,design,walk,render,level=0,fabrics={}){
  if(!batches.has(o.material))batches.set(o.material,[])
  batches.get(o.material).push(geo)})
  g.clear()
- for(let [m,list] of batches){let o=new T.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;g.add(o)}
+ for(let [m,list] of batches){let o=new T.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=!m.transparent;g.add(o)}
  }
  root.add(ceil);ceil.visible=walk
  root.add(stairBelow);stairBelow.visible=!walk
- return {root,ceil,mats,stairBelow}
+ return {root,ceil,mats,stairBelow,mirrorPlanes:mirrors.map(o=>o.matrixWorld.clone())}
 }

@@ -21,9 +21,9 @@ function mergeFields(base={},local={},remote={}){
  }
  return out
 }
-function merge(base,local,remote){
+export function merge(base,local,remote){
  const design=mergeFields(base.design,local.design,remote.design)
- for(const field of ['accents','settings']){
+ for(const field of ['accents','settings','wetAreas']){
  const merged=mergeFields(base.design[field],local.design[field],remote.design[field])
  if(Object.keys(merged).length)design[field]=merged;else delete design[field]}
  const dict=a=>Object.fromEntries(a.map(c=>[c.name,c]))

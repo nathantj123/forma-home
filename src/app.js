@@ -1,3 +1,9 @@
+import {offlineFile} from './offline'
+import {readProject} from './portable'
+import {projectKey,saveProject,savedProject,listProjects,recentProject} from './projects'
+import {roomAt,stairAt,review as reviewRooms,controlsFor,primarySurface} from './review'
+import {ScanEye} from 'lucide'
+import {Reflector} from 'three/addons/objects/Reflector.js'
 import {stairHeight} from './stairs'
 import {asset} from './assets.js'
 import {bounds,mapSVG} from './plan'
@@ -15,6 +21,7 @@ import demo from './demo'
 const $=id=>document.getElementById(id),html=(id,h)=>$(id).innerHTML=h,click=(id,f)=>$(id).onclick=f
 const icon=(data,size=18)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+data.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')+'</svg>'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let reports=[],moreFixtures=false
 let selectedFace=null,models=[],home=demo,level=0,room=0,mode=0,tab=0,target='Cabinetry',design=defaults(),model,history=[],future=[],saved=false,timer,cacheKey,angle,pitch,frame,env
 const plan=()=>home.floors[level],here=()=>plan().rooms[room],mobile=()=>matchMedia('(max-width:760px) and (orientation:portrait), (max-width:760px) and (min-height:511px)').matches
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2600)}
@@ -35,7 +42,29 @@ const controls=new OrbitControls(camera,canvas);controls.enabled=false;controls.
 const composer=new EffectComposer(renderer),ao=new N8AOPass(scene,camera,1,1)
 Object.assign(ao.configuration,{aoRadius:1.75,intensity:3.2,distanceFalloff:1,gammaCorrection:false,halfRes:true})
 ao.setQualityMode('Medium');composer.addPass(ao);composer.addPass(new OutputPass());composer.addPass(new SMAAPass())
-function draw(){if(!document.body.classList.contains("rendering")&&!frame)frame=requestAnimationFrame(()=>{frame=null;if(mode!==2)composer.render()})}
+// The path tracer uses the silver backing. The live view needs a planar
+// reflection, otherwise each bathroom mirror shows the outdoor environment.
+function installMirrors(m){
+ m.mirrors=m.mirrorPlanes.map(matrix=>{
+ const geometry=design.Mirror?new T.PlaneGeometry(2.38,3.01):new T.CircleGeometry(1.195,48)
+ const mirror=new Reflector(geometry,{textureWidth:640,textureHeight:640,multisample:0})
+ mirror.applyMatrix4(matrix)
+ const update=mirror.onBeforeRender
+ mirror.onBeforeRender=function(renderer,scene,viewer){
+ if(viewer===camera&&!scene.overrideMaterial)update.call(this,renderer,scene,viewer)
+ }
+ mirror.raycast=()=>{}
+ mirror.visible=false
+ m.root.add(mirror)
+ return mirror
+ })
+}
+function renderScene(){
+ const visible=mode===0?model.mirrors.filter(o=>o.position.distanceTo(camera.position)<16):[]
+ for(const o of visible)o.visible=true
+ try{composer.render()}finally{for(const o of visible)o.visible=false}
+}
+function draw(){if(!document.body.classList.contains("rendering")&&!frame)frame=requestAnimationFrame(()=>{frame=null;if(mode!==2&&model)renderScene()})}
 controls.addEventListener('change',draw)
 new HDRLoader().load(asset('garden.hdr'),t=>{t.mapping=T.EquirectangularReflectionMapping;env=t;scene.environment=t;light()})
 function light(brightness=design.brightness){
@@ -70,11 +99,20 @@ function floors(){
  }
  })
 }
+function layout(floor,index){
+ return {...floor,items:floor.items.map((item,i)=>{
+ const replacement=design.wetAreas?.[index+'-'+i]
+ if(!replacement||!['tub','bathtub','shower'].includes(item[0]))return item
+ return [replacement,...item.slice(1)]
+ })}
+}
 function rebuild(){
- for(let m of models){scene.remove(m.root);m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>{if(v.map?.userData.privateCopy)v.map.dispose();v.dispose()})}
- models=home.floors.map((p,i)=>build(p,design,!mode,draw,i))
- for(let m of models)scene.add(m.root)
- floors();light()}
+ const plans=home.floors.map(layout)
+ reports=plans.map(reviewRooms)
+ for(let m of models){scene.remove(m.root);m.mirrors.forEach(o=>o.dispose());m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>{if(v.map?.userData.privateCopy)v.map.dispose();v.dispose()})}
+ models=plans.map((p,i)=>build(p,design,!mode,draw,i))
+ for(let m of models){installMirrors(m);scene.add(m.root)}
+ floors();light();if(mode===2)floorPlan()}
 function resize(){
  let w=$('scene').clientWidth,h=$('scene').clientHeight
  const ratio=Math.min(devicePixelRatio,1.5,Math.sqrt(3100000/(w*h)))
@@ -94,7 +132,7 @@ function position(view){
  camera.near=mode===1?1.2:.08
  camera.fov=mobile()?80:63
  sun.target.position.set(x,1,z)
- if(mode===0){camera.position.set(x,5.1,z);angle=Math.atan2(x-a,z-b);pitch=-.125;face()}
+ if(mode===0){camera.position.set(x,5.1,z);angle=Math.atan2(x-a,z-b);pitch=/bath|laundry|powder/i.test(here()[0])?-.245:-.125;face()}
  if(mode===1){
  const [l,t,r,u]=extent
  camera.fov=32
@@ -121,20 +159,31 @@ click('hide',()=>studio(false));click('openStudio',()=>studio(true))
 function segment(id,labels,index,fn){
  html(id,labels.map(([s,i],j)=>'<button aria-pressed="'+(j===index)+'" title="'+s+'" class="'+(j===index?'active':'')+'">'+(i?icon(i,17):'')+s+'</button>').join(''))
  Array.from($(id).children).forEach((o,i)=>o.onclick=()=>{fn(i);$(id)?.children[i]?.focus({preventScroll:true})})}
-function clearFace(){
- if(!selectedFace)return
+function roomChanged(){
  selectedFace=null
- if(target==='Accent wall')target='Walls'
+ const items=reports[level].rooms[room].items
+ target=items.map(({kind})=>primarySurface[kind]).find(Boolean)||'Walls'
+ if(!model.mats[target])target=Object.keys(options).find(k=>model.mats[k])||'Flooring'
  panel(tab)
+ $('inside').scrollTop=0
+}
+function reviewHome(){
+ $('picker').hidden=true
+ modal('Room review','<p>'+esc(home.name)+' · Select a room to inspect it. Items are grouped by their center points. Check fit and clearances against your drawings.</p>'+reports.map(({rooms,notes},i)=>
+ '<div class="sectionTitle">Floor '+(i+1)+'</div>'+notes.map(n=>'<p class="note">'+esc(n)+'</p>').join('')+
+ rooms.map(({name,summary,notes},j)=>'<button class="row report" data-floor="'+i+'" data-room="'+j+'"><span><strong>'+esc(name)+'</strong><small>'+esc(summary||'No listed furnishings')+'</small>'+notes.map(n=>'<small class="note">'+esc(n)+'</small>').join('')+'</span>'+icon(ChevronRight,16)+'</button>').join('')).join(''))
+ for(const b of document.querySelectorAll('.report'))b.onclick=()=>{close();change(0,+b.dataset.floor,+b.dataset.room)}
 }
 function change(m=mode,l=level,r=room,all=false){
  overview=m===1&&all&&home.floors.length>1
  if(overview){l=0;r=0}
- if(l!==level||room!==r)clearFace()
+ keys.clear()
+ const changed=l!==level||room!==r
  level=l
  room=r;mode=m;floors();$('picker').hidden=true
  $('reference')?.remove();document.body.classList.toggle('flat',m===2)
  studio(m===0&&studioVisible)
+ if(changed)roomChanged();else if(tab===1)panel(1)
  $('shot').disabled=m===2
  const switcher=$('levels')
  switcher.hidden=!m||home.floors.length<2
@@ -146,6 +195,7 @@ function change(m=mode,l=level,r=room,all=false){
  if(m===2)floorPlan()
  position();tools()}
 function floorPlan(){
+ $('reference')?.remove()
  const drawing=home.drawings?.[level]
  if(drawing&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(drawing)){
  const button=document.createElement('button')
@@ -160,7 +210,7 @@ function floorPlan(){
  }
  document.querySelector('main').append(button)
  }
- html('plan',mapSVG(plan(),room,esc))
+ html('plan',mapSVG(layout(plan(),level),room,esc))
  for(const el of $('plan').querySelectorAll('[data-room]')){
  el.onclick=()=>change(0,level,Number(el.dataset.room))
  el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick()}}
@@ -173,13 +223,15 @@ click('room',()=>{
  let group=document.createElement('div')
  group.innerHTML='<div class="label">SAVED VIEWS</div>'
  for(let v of home.angles){
- let button=document.createElement('button');button.textContent=v.label;button.onclick=()=>{change(0,0,v.room);position(v.view)};group.append(button)}
+ const floor=v.level??0
+ if(!home.floors[floor]?.rooms[v.room])continue
+ let button=document.createElement('button');button.textContent=v.label;button.onclick=()=>{change(0,floor,v.room);position(v.view)};group.append(button)}
  p.prepend(group)}
+ p.insertAdjacentHTML('afterbegin','<button class="reviewLink" id="reviewAll">'+icon(ListChecks,17)+'Review all rooms'+icon(ChevronRight,15)+'</button>');click('reviewAll',reviewHome)
  p.scrollTop=0})
 
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#room'))$('picker').hidden=true})
 function clearAt(x,z){
- const stair=home.floors[0].items.find(i=>i[0]==='stairs')
  const shape=home.floors[0].stair
  if(shape&&home.floors.length>1){
  const y=stairHeight(shape,rise,x,z)
@@ -190,7 +242,7 @@ function clearAt(x,z){
  }
  if(Math.abs(camera.position.y-5.1)>.5)return false
  }
- if(!shape&&stair&&home.floors.length>1&&x>=stair[1]&&x<=stair[1]+13.85&&Math.abs(z-stair[2])<=1.24)return true
+ if(!shape&&stairAt(home.floors,level,x,z))return true
  if(!plan().slabs.some(([l,t,r,b])=>x>=l&&x<=r&&z>=t&&z<=b))return false
  return !plan().walls.some(([l,t,r,b,gaps=[],h,tag,thickness,base])=>{
  if(base||tag==='clerestory')return false
@@ -202,34 +254,28 @@ function clearAt(x,z){
  })
 }
 function move(f,r){
+ const oldLevel=level,oldRoom=room
  const pos=camera.position,steps=Math.ceil(Math.hypot(f,r)*6)
  for(let i=0;i<steps;i++){
  let x=pos.x+(-f*Math.sin(angle)+r*Math.cos(angle))/steps,z=pos.z+(-f*Math.cos(angle)-r*Math.sin(angle))/steps
  if(clearAt(x,pos.z))pos.x=x
  if(clearAt(pos.x,z))pos.z=z
- const stair=home.floors[0].items.find(i=>i[0]==='stairs')
  const shape=home.floors[0].stair
  let y=shape?stairHeight(shape,rise,pos.x,pos.z):null
- if(!shape&&stair&&Math.abs(pos.z-stair[2])<=1.25&&pos.x>=stair[1]-.1&&pos.x<stair[1]+13.91)
- y=T.MathUtils.clamp((pos.x-stair[1])/12.88,0,1)*rise
+ const flight=shape?null:stairAt(home.floors,level,pos.x,pos.z)
+ if(flight)y=(flight.base+flight.progress)*rise
  if(y!==null&&home.floors.length>1){
- const next=y>rise*.54?1:0
- if(next!==level){level=next;floors();room=0;clearFace()}
+ const next=(flight?.base||0)+(y/rise-(flight?.base||0)>.54?1:0)
+ if(next!==level){level=next;floors();room=0}
  pos.y=5.1+y-level*rise
  }else pos.y=5.1
  }
- let j=plan().rooms.findIndex(([n,a,b,c,d,l,t,r,u])=>{
- const polygon=plan().outlines?.[n]
- if(!polygon)return pos.x>=l&&pos.x<=r&&pos.z>=t&&pos.z<=u
- let inside=false
- for(let i=0,k=polygon.length-1;i<polygon.length;k=i++){
- const [x,z]=polygon[i],[x2,z2]=polygon[k]
- if((z>pos.z)!==(z2>pos.z)&&pos.x<x+(pos.z-z)*(x2-x)/(z2-z))inside=!inside
- }
- return inside
- })
- if(j>=0&&room!==j){room=j;clearFace()}
+ const j=roomAt(plan(),pos.x,pos.z)
+ if(j>=0)room=j
+ if(oldRoom!==room||oldLevel!==level){
+ roomChanged()
  html('room',icon(MapPin)+esc(here()[0])+'<span>Floor '+(level+1)+'</span>'+icon(ChevronDown,16))
+ }
  draw()}
 function zoom(sign){if(mode===1){camera.position.sub(controls.target).multiplyScalar(sign>0?.85:1.15).add(controls.target);controls.update()}else{camera.fov=T.MathUtils.clamp(camera.fov-sign*5,30,95);camera.updateProjectionMatrix()}draw()}
 function tools(){
@@ -245,7 +291,7 @@ function pick(e){
  scene.updateMatrixWorld()
  const b=canvas.getBoundingClientRect()
  ray.setFromCamera({x:(e.clientX-b.left)/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},camera)
- return ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible)
+ return ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible&&h.object.material.name!=='Glass')
 }
 let drag,keys=new Set(),lastTime,hoverTimer
 function hideHint(){clearTimeout(hoverTimer);$('hover').hidden=true}
@@ -313,14 +359,20 @@ onkeydown=e=>{if(document.querySelector('dialog').open||['INPUT','SELECT'].inclu
  if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SUMMARY')return
  if(!mode&&['w','a','s','d','arrowup','arrowleft','arrowright','arrowdown'].includes(k)){e.preventDefault();if(!keys.size){lastTime=performance.now();requestAnimationFrame(step)}keys.add(k)}}
 onkeyup=e=>keys.delete(e.key.toLowerCase());onblur=()=>keys.clear()
-function persist(send=true){
+let saveRevision=0
+async function persist(send=true){
  if(send)cloud?.edited()
  $('undo').disabled=!history.length;$('redo').disabled=!future.length
+ const revision=++saveRevision
  try{
- localStorage.setItem(cacheKey,JSON.stringify(snapshot()))
- if(home!==demo)localStorage.setItem(activeKey,cacheKey)
- saved=true
- }catch{saved=false;toast('Browser storage unavailable. Download a backup.')}}
+  await saveProject(structuredClone(snapshot()),!location.hash.startsWith('#v1.')||home!==demo)
+  if(revision===saveRevision)saved=true
+ }catch{
+  if(revision!==saveRevision)return
+  saved=false
+  toast('Browser storage unavailable. Download a backup.')
+ }
+}
 function set(k,v){
  if(k==='Accent wall'){
   if(!selectedFace)return
@@ -341,7 +393,7 @@ function edit(patch){
  future=[]
  design={...design,...patch}
  const [k]=Object.keys(patch)
- if(fixtureChoices[k]||k==='accents'||k==='settings')rebuild()
+ if(fixtureChoices[k]||k==='wetAreas'||k==='accents'||k==='settings')rebuild()
  else if(options[k]){
   for(let m of models)if(m.mats[k])finish(m.mats[k],design[k],draw,design.settings?.[k])
   draw()
@@ -355,32 +407,8 @@ function dropdown(id,list,value){return '<div class="select"><select id="'+id+'"
 const dayNames=['Daylight','Golden hour','Evening']
 const inHome=k=>models.some(m=>m.mats[k])
 const surfaces=()=>Object.keys(options).filter(k=>inHome(k)).sort()
-const fixtureGroups={
- 'Cabinet details':['Cabinet fronts','Upper panels','Cabinet handles','Drawer pulls','Vanity pulls','Hardware size'],
- 'Kitchen appliances':['Refrigerator','Cooktop','Range hood style','Dishwasher'],
- 'Island & seating':['Island edge','Stool style','Sink'],
- 'Plumbing & lighting':['Pendants','Faucet'],
- 'Bathroom':['Mirror','Basin style','Shower head'],
- 'Laundry':['Laundry style']
-}
-// Expose new fixture types supplied by the model without hardcoding rooms here.
-const listedFixtures=Object.values(fixtureGroups).flat()
-fixtureGroups['Other fixtures']=Object.keys(fixtureChoices).filter(k=>!listedFixtures.includes(k))
 function hasFixture(k){
- if(!Object.hasOwn(fixtureChoices,k))return false
- const item=(...names)=>home.floors.some(f=>f.items.some(([name])=>names.includes(name)))
- switch(k){
- case 'Mirror':case 'Basin style':case 'Vanity pulls':return inHome('Vanity')
- case 'Shower head':return inHome('Shower fittings')
- case 'Faucet':return inHome('Faucet finish')
- case 'Pendants':return item('kitchen','dining')
- case 'Laundry style':return inHome('Laundry appliances')
- case 'Hardware size':case 'Cabinet fronts':return item('kitchen','desk')||inHome('Vanity')
- case 'Cabinet handles':return item('kitchen','desk')
- case 'Refrigerator':case 'Cooktop':case 'Range hood style':case 'Dishwasher':
- case 'Island edge':case 'Stool style':case 'Sink':case 'Upper panels':case 'Drawer pulls':return item('kitchen')
- default:return true
- }
+ return home.floors.some(f=>f.items.some(([kind])=>controlsFor[kind]?.includes(k)))
 }
 const wall=()=>target==='Accent wall'
 const settingKey=()=>wall()?'accent:'+selectedFace:target
@@ -450,6 +478,7 @@ function fixtureSelect(k){
 }
 function showFixture(key){
  panel(1)
+ if($(key)?.closest('details'))$(key).closest('details').open=true
  $(key)?.scrollIntoView({block:'center'})
  $(key)?.focus({preventScroll:true})
 }
@@ -546,15 +575,69 @@ function settingsPanel(style){
  click('resetFinish',()=>adjust(null))
 }
 function fixturesPanel(){
- html('inside',Object.entries(fixtureGroups).map(([group,keys])=>{
-  const rows=keys.filter(hasFixture).map(k=>{
-   const surface=Object.keys(relatedFixture).find(s=>relatedFixture[s]===k&&inHome(s))
-   return '<div class="fixtureRow">'+fixtureSelect(k)+(surface?'<button title="Edit '+surface.toLowerCase()+'" data-surface="'+surface+'">'+icon(Paintbrush,16)+'</button>':'')+'</div>'
-  })
-  return rows.length?'<h3>'+group+'</h3>'+rows.join(''):''
- }).join('')||'<p>No adjustable fixtures in this home.</p>')
+ const local=reports[level].rooms[room]
+ const controls=items=>new Set(items.flatMap(({kind})=>controlsFor[kind]||[]))
+ const nearby=controls(local.items)
+ const all=controls(home.floors.flatMap((f,i)=>layout(f,i).items.map(([kind])=>({kind}))))
+ const wet=local.items.filter(({kind})=>['shower','tub','bathtub'].includes(kind))
+ const areas=wet.map(({index,kind},j)=>{
+ const id='wet-'+index
+ return '<label class="label" for="'+id+'">Bath area'+(wet.length>1?' '+(j+1):'')+' · this room</label>'+dropdown(id,['Walk-in shower','Tub & shower'],kind==='shower'?0:1)
+ }).join('')
+ const row=k=>{
+ const surface=Object.keys(relatedFixture).find(s=>relatedFixture[s]===k&&inHome(s))
+ return '<div class="fixtureRow">'+fixtureSelect(k)+
+ (nearby.has(k)&&!mode?'<button data-focus="'+k+'" title="View '+k.toLowerCase()+'">'+icon(ScanEye,17)+'</button>':'')+
+ (surface?'<button title="Edit '+surface.toLowerCase()+'" data-surface="'+surface+'">'+icon(Paintbrush,16)+'</button>':'')+'</div>'
+ }
+ const others=[...all].filter(k=>!nearby.has(k))
+ html('inside','<div class="roomSummary"><strong>'+esc(local.name)+'</strong><small>'+esc(local.summary||'No listed furnishings')+'</small>'+local.notes.map(n=>'<small class="note">'+esc(n)+'</small>').join('')+'</div>'+
+ '<button class="row reviewLink" id="roomReview">'+icon(ListChecks,17)+'Review all rooms'+icon(ChevronRight,15)+'</button>'+
+ areas+(nearby.size?'<p class="hint">Fixture styles below apply throughout the home.</p>':'')+
+ [...nearby].map(row).join('')+
+ (others.length?'<details id="moreFixtures" '+(moreFixtures||!nearby.size?'open':'')+'><summary>Other rooms</summary>'+others.map(row).join('')+'</details>':'')+
+ (model.mats.Hardware||model.mats['Vanity hardware']?'<div class="split"><button class="outline" id="metal">Change hardware finish '+icon(ChevronRight)+'</button></div>':''))
+ click('roomReview',reviewHome)
+ for(const {index} of wet)$('wet-'+index).onchange=e=>{
+ const key=level+'-'+index,changes={...design.wetAreas}
+ const value=e.target.selectedIndex?'tub':'shower'
+ if((plan().items[index][0]==='shower')===(value==='shower'))delete changes[key]
+ else changes[key]=value
+ set('wetAreas',changes)
+ }
+ if($('moreFixtures'))$('moreFixtures').ontoggle=e=>{if(e.target.isConnected)moreFixtures=e.target.open}
  bindFixtures()
  $('inside').querySelectorAll('button[data-surface]').forEach(button=>button.onclick=()=>chooseSurface(button.dataset.surface))
+ for(const el of document.querySelectorAll('[data-focus]'))el.onclick=()=>focusFixture(el.dataset.focus,local.items)
+ if($('metal'))click('metal',()=>{target=nearby.has('Vanity pulls')?'Vanity hardware':model.mats.Hardware?'Hardware':'Vanity hardware';chooseSurface(target)})
+}
+// Eye and target in local item coordinates, transformed just like the model.
+function focusFixture(key,items){
+ const {item}=items.find(({kind})=>controlsFor[kind]?.includes(key))
+ const [kind,x,z,r=0,s=1]=item
+ const kitchen={
+ Refrigerator:[1,4,6,6,4],Dishwasher:[3,-1.6,.4,-2.88,1.7],
+ Cooktop:[2.4,-1,6,0,3.2],'Range hood style':[1,0,6,0,6.5],
+ Sink:[2.4,1.2,-.75,.55,2.9],Faucet:[2.4,1.2,-1,.55,3.4],
+ 'Island edge':[-1,7,-1,3,1.8],'Stool style':[-8,4,-4.8,0,2],
+ Pendants:[-7,4,-2,0,6.5],'Upper panels':[0,0,6,0,8],
+ 'Drawer pulls':[2.5,-3,6,-3,1.6]
+ }
+ const view={
+ kitchen:kitchen[key]||[1,-1,6,-2,5],desk:[0,5,0,0,4],
+ vanity:[0,4.6,0,0,key==='Mirror'?5:key==='Vanity pulls'?2:3.3],
+ bath:key==='Tub shape'?[2,-2,-3.7,-2.4,1.6]:key==='Shower head'?[2,4,-3.7,4,5]:[-.8,.3,4.61,.3,4],
+ dining:[0,4,0,0,6],freestandingTub:[5,1,0,0,1.4],laundry:[0,6,0,0,2.7]
+ }[kind]||[5,0,0,0,4.4]
+ if(kind==='kitchen'&&key==='Refrigerator'&&plan().appliancePlacement==='south-start')view.splice(0,5,-6,5,-6.2,8.74,4)
+ const [u,v,a,b,h]=view
+ const world=(i,j)=>[x+s*(i*Math.cos(r*Math.PI/2)+j*Math.sin(r*Math.PI/2)),z+s*(j*Math.cos(r*Math.PI/2)-i*Math.sin(r*Math.PI/2))]
+ const aim=world(a,b)
+ let eye=world(u,v)
+ if(!clearAt(...eye)||roomAt(plan(),...eye)!==room)eye=here().slice(1,3)
+ position([...eye,...aim])
+ pitch=Math.atan2(h*s-5.1,Math.hypot(aim[0]-eye[0],aim[1]-eye[1]))
+ face()
 }
 function lightingPanel(){
  html('inside','<h3>Time of day</h3><div class="day">'+dayNames.map((name,j)=>'<button aria-pressed="'+(design.day===j)+'"><span></span>'+name+'</button>').join('')+'</div><label for="bright" class="line label">Brightness <span id="percent">'+design.brightness+'%</span></label><input type="range" id="bright" min="35" max="185" value="'+design.brightness+'"><button id="lamps" class="outline" aria-pressed="'+design.lamps+'">'+icon(Sun)+' Interior lights '+(design.lamps?'on':'off')+'</button>')
@@ -637,11 +720,73 @@ $('photo').onchange=async e=>{
  c.onclick=e=>{let rgb=ctx.getImageData(e.offsetX*c.width/c.clientWidth,e.offsetY*c.height/c.clientHeight,1,1).data;custom('#'+Array.from(rgb.slice(0,3)).map(n=>n.toString(16).padStart(2,'0')).join(''));close()}
  }catch{toast('Choose a readable image file')}}
 function download(name,url){let a=document.createElement('a');a.href=url;a.download=name;a.click()}
-click('save',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify(snapshot())],{type:'application/json'}));download(home.name+'.forma',url);setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Design exported to your device')})
-click('project',()=>{if(home===demo)return $('file').click();modal('Projects','<button class="row" id="shareProject">'+(home.sync?'Invite an editor':'Share a snapshot')+' '+icon(Share2)+'</button><button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Edits are saved in this browser. The Share option includes the layout and concepts. Save design downloads a private backup with the layout, saved concepts, and any shared editing access. Keep the backup private.</p>');click('shareProject',share);click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
+function downloadFile(name,blob){
+ const url=URL.createObjectURL(blob)
+ download(name,url)
+ setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+click('save',()=>{
+ downloadFile(home.name+'.forma',new Blob([JSON.stringify(snapshot())],{type:'application/json'}))
+ toast('Design exported to your device')
+})
+async function exportViewer(){
+ const button=$('offline')
+ const label=button.innerHTML
+ button.disabled=true
+ button.textContent='Packing home and materials…'
+ try{
+  const data=structuredClone(snapshot())
+  const file=await offlineFile(data)
+  downloadFile(data.name+'.private.html',new Blob([file],{type:'text/html'}))
+  if(button.isConnected)close()
+  toast('Offline copy exported. Keep it private.')
+ }catch{
+  if(button.isConnected)$('exportNote').textContent='Could not load all viewer files. Reconnect and retry, or download the project backup.'
+ }finally{
+  button.disabled=false
+  button.innerHTML=label
+ }
+}
+async function projectsDialog(){
+ const count=home.floors.reduce((n,f)=>n+f.rooms.length,0)
+ const drawings=Object.values(home.drawings||{}).filter(Boolean).length
+ const units=(n,label)=>n+' '+label+(n===1?'':'s')
+ const summary=[units(count,'room'),units(drawings,'original drawing'),units(concepts.length,'saved concept')].join(' · ')
+ modal('Projects','<div class="projectSummary"><strong>'+esc(home.name)+'</strong><small>'+summary+'</small></div>'+
+ '<button class="row" id="load">Open a project or offline copy '+icon(Upload)+'</button>'+
+ '<button class="row" id="offline">Download complete offline copy '+icon(Download)+'</button>'+
+ '<p id="exportNote">One HTML file contains the viewer, plans, included drawings, materials and saved designs. It opens offline without sync access. Keep it private.</p>'+
+ '<button class="row" id="backupProject">Save .forma backup '+icon(Download)+'</button>'+
+ (home.sync?'<p>The .forma backup includes shared editing access. Sync only updates designs and concepts.</p>':'')+
+ '<button class="row" id="shareProject">'+(home.sync?'Invite an editor':'Share a snapshot')+' '+icon(Share2)+'</button>'+
+ '<h3>On this device</h3><div id="projectList"></div><p>Browser storage belongs to this site on this device. Download an offline copy to move everything together.</p>')
+ click('load',()=>$('file').click())
+ click('offline',exportViewer)
+ click('backupProject',()=>{close();$('save').click()})
+ click('shareProject',share)
+ const list=$('projectList')
+ const all=await listProjects()
+ if(!list.isConnected)return
+ if(!all.some(h=>projectKey(h)===projectKey(demo)))all.push(demo)
+ if(!all.some(h=>projectKey(h)===cacheKey))all.unshift(snapshot())
+ for(const entry of all){
+  const button=document.createElement('button')
+  button.className='row'
+  button.disabled=projectKey(entry)===cacheKey
+  button.innerHTML=esc(entry.name)+(button.disabled?icon(Check):icon(ChevronRight))
+  button.onclick=()=>{
+   try{
+    init(projectKey(entry)===projectKey(demo)?demo:entry,false,entry)
+    close()
+   }catch{toast('This project could not be restored. Try its backup.')}
+  }
+  list.append(button)
+ }
+}
+click('project',projectsDialog)
 import {shareURL,unlock} from './share'
 import {Share2,Layers,BookmarkPlus} from 'lucide'
-let concepts=[],activeKey='forma-recent-v3'
+let concepts=[]
 const cloudTag=document.createElement('span');cloudTag.id='cloud';cloudTag.hidden=true;$('project').after(cloudTag)
 const library=document.createElement('button')
 library.id='concepts';library.title='Saved concepts';library.innerHTML=icon(Layers)+'<span>Concepts</span>'
@@ -668,7 +813,7 @@ function openShared(){
  modal('Open shared home','<p>Enter the passphrase from the sender. This browser remembers your project. Shared changes upload when sync is enabled.</p><input type="password" id="pass" class="outline" placeholder="Passphrase"><p id="error"></p><button id="decrypt" class="primary">Open home</button>')
  click('decrypt',async()=>{
  $('decrypt').disabled=true
- try{let data=await unlock(payload,$('pass').value);init(data);close();window.history.replaceState(null,'',location.pathname)}
+ try{let data=await unlock(payload,$('pass').value);init(data,false,await savedProject(data));close();window.history.replaceState(null,'',location.pathname)}
  catch{if($('error'))$('error').textContent='Check the passphrase and make sure the full link was copied.'}
  finally{if($('decrypt'))$('decrypt').disabled=false}
  })
@@ -702,7 +847,10 @@ function normalize(styles={}){
  if(fixtureChoices[k]&&(!Number.isInteger(v)||!fixtureChoices[k][v]))continue
  if(options[k]&&!options[k].includes(v)&&!/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(v))continue
  out[k]=v}
- if(styles.accents)out.accents=Object.fromEntries(Object.entries(styles.accents).filter(([id,c])=>/^\d+-\d+-[01]$/.test(id)&&typeof c==='string'&&(/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(c)||options['Accent wall'].includes(c))))
+ out.day=[0,1,2].includes(out.day)?out.day:0
+ out.brightness=T.MathUtils.clamp(out.brightness,35,185)
+ if(styles.wetAreas)out.wetAreas=Object.fromEntries(Object.entries(styles.wetAreas).filter(([id,k])=>/^\d+-\d+$/.test(id)&&['shower','tub'].includes(k)))
+ if(styles.accents)out.accents=Object.fromEntries(Object.entries(styles.accents).filter(([id,c])=>/^\d+-\d+-[01]$/.test(id)&&typeof c==='string'&&(/^Custom\|#[\da-f]{6}\|[a-z]*$/i.test(c)||options['Accent wall'].includes(c)||options.Walls.includes(c))))
  if(styles.settings){
  out.settings={}
  for(let [k,config] of Object.entries(styles.settings)){
@@ -736,43 +884,70 @@ function mountSync(){
  }catch{status('Sync unavailable')}
 }
 
-function init(data,asNew=false){
- if(!data.floors?.length||typeof data.name!=='string'||!data.floors.every(f=>f.rooms?.length&&f.slabs?.length&&f.walls&&f.items&&f.ceilings))throw Error()
+function validateProject(data){
+ const numbers=(a,n)=>Array.isArray(a)&&a.length>=n&&a.slice(0,n).every(Number.isFinite)
+ const rectangle=a=>numbers(a,4)&&a[2]>a[0]&&a[3]>a[1]
+ if(typeof data?.name!=='string'||!Array.isArray(data.floors)||!data.floors.length)throw Error('Missing floor plan')
+ if(data.concepts&&!Array.isArray(data.concepts))throw Error('Invalid concepts')
+ for(const f of data.floors){
+ if(!Number.isFinite(f.height)||f.height<=0||!f.rooms?.length||!f.slabs?.length||
+ !f.rooms.every(r=>typeof r[0]==='string'&&numbers(r.slice(1),8)&&rectangle(r.slice(5)))||
+ !f.slabs.every(rectangle)||!f.ceilings.every(rectangle)||
+ !f.walls.every(w=>numbers(w,4)&&(w[4]===undefined||w[4].every(g=>numbers(g,2))))||
+ !f.items.every(i=>typeof i[0]==='string'&&numbers(i.slice(1),2)&&Number.isFinite(i[3]??0)&&Number.isFinite(i[4]??1)))
+ throw Error('Invalid floor')
+ }
+}
+function init(data,asNew=false,stored=null){
+ validateProject(data)
+
  cloud?.stop();cloud=null;home=data
  if(asNew){home.copy=crypto.randomUUID();delete home.sync}
- cacheKey='forma-v3-'+(home.copy||home.name)
- let stored
- try{stored=JSON.parse(localStorage.getItem(cacheKey))}catch{}
+ cacheKey=projectKey(home)
+ saved=false
  level=room=0;history=[];future=[];target='Cabinetry';selectedFace=null
  design=normalize(stored?.design||data.design)
  concepts=(stored?.concepts||data.concepts||[]).map(c=>({name:String(c.name),design:normalize(c.design)}))
- html('project',home===demo?icon(Upload,16)+'<span>Open plan</span>':'<span>'+esc(home.name)+'</span>'+icon(ChevronDown,15))
- $('project').title=home===demo?'Open plan':home.name
+ html('project','<span>'+(home===demo?'Projects':esc(home.name))+'</span>'+icon(ChevronDown,15))
+ $('project').title='Projects · '+home.name
  document.body.classList.toggle('sample',home===demo)
- rebuild();change(data.startMode===1?1:0,0,0,!mobile());panel(0);$('inside').scrollTop=0;persist(false);mountSync()
+ tab=0;moreFixtures=false
+ rebuild();change(data.startMode===1?1:0,0,0,!mobile());roomChanged();persist(false);mountSync()
+ if(reports.some(f=>f.notes.length||f.rooms.some(r=>r.notes.length)))toast('Check flagged items in Rooms → Review all rooms')
 }
 $('file').onchange=async e=>{
- let f=e.target.files[0];if(!f)return;e.target.value='';let before=home
+ const f=e.target.files[0]
+ if(!f)return
+ e.target.value=''
  try{
- const incoming=JSON.parse(await f.text())
- let prior=null;try{prior=localStorage.getItem('forma-v3-'+(incoming.copy||incoming.name))}catch{}
- if(prior){
- modal('Saved project found','<p>Resume your edits on this device or open the imported version as a separate copy.</p><button id="resume" class="row">Resume saved edits</button><button id="separate" class="row">Import as independent copy</button>')
- click('resume',()=>{init(incoming);close()});click('separate',()=>{init(incoming,true);close()})
- }else{init(incoming);close()}
- }catch{init(before);toast('Unable to open this .forma file');close()}}
+  const incoming=readProject(await f.text())
+  validateProject(incoming)
+  const prior=await savedProject(incoming)
+  if(prior){
+   modal('Saved project found','<p>Resume the complete version saved here or keep the imported file as a separate project.</p><button id="resume" class="row">Resume saved project</button><button id="separate" class="row">Import as independent copy</button>')
+   click('resume',()=>{init(prior);close()})
+   click('separate',()=>{init(incoming,true);close()})
+  }else{init(incoming);close()}
+ }catch{close();toast('Choose a valid .forma, model.json or Forma offline file.')}
+}
 async function start(){
- if(globalThis.formaProject)return init(globalThis.formaProject)
- if(location.hash.startsWith('#v1.')){init(demo);openShared();return}
+ const open=async home=>init(home,false,await savedProject(home))
+ if(globalThis.formaProject)return open(globalThis.formaProject)
+ if(location.hash.startsWith('#v1.')){await open(demo);openShared();return}
  if(location.hostname==='127.0.0.1'||location.hostname==='localhost'){
- try{
-  const response=await fetch('./model.json',{cache:'no-store'})
-  if(response.ok)return init(await response.json())
- }catch(e){console.warn(e);toast('Local project could not open. Check model.json.')}}
- let recent=null
- try{recent=JSON.parse(localStorage.getItem(localStorage.getItem(activeKey)))}catch{}
- if(recent?.floors){init(recent);return}
- init(demo)}
+  try{
+   const response=await fetch('./model.json',{cache:'no-store'})
+   if(response.ok&&response.status!==204)return await open(await response.json())
+  }catch{toast('Local project could not open. Check model.json.')}
+ }
+ const recent=await recentProject()
+ if(recent?.floors){
+  try{return init(projectKey(recent)===projectKey(demo)?demo:recent,false,recent)}
+  catch{toast('Unable to restore the recent project. Open a saved backup.')}
+ }
+ return open(demo)
+}
+
 start()
 addEventListener('hashchange',()=>{if(location.hash.startsWith('#v1.'))openShared()})
 
@@ -783,7 +958,16 @@ let tracer,denoise,renderId=0
 function stopRender(){
  renderId++
  document.body.classList.remove('rendering')
- if(tracer){tracer.dispose();tracer=null}
+ if(tracer){
+ // three-gpu-pathtracer 0.0.23 creates _quad, but dispose() expects
+ // _renderQuad and omits the secondary rendering target.
+ if(!tracer._renderQuad&&tracer._quad){
+ tracer._renderQuad=tracer._quad
+ tracer._lowResPathTracer?.dispose()
+ }
+ tracer.dispose()
+ tracer=null
+ }
  if(denoise){denoise.material.dispose();denoise.dispose();denoise=null}
  renderer.toneMappingExposure=1.05
  resize()}
@@ -813,11 +997,16 @@ function photoMode(){
  tracer.renderToCanvasCallback=(t,r)=>{denoise.material.map=t.texture;denoise.render(r)}
  scene.environmentIntensity=old*2.6;sun.intensity=power*1.45
  if(design.lamps){
- for(let [name,x,z] of plan().items){
+ for(let [name,x,z,r=0,s=1] of plan().items){
+ const localArea=(u,y,v,w,h,i,color)=>{
+ const a=r*Math.PI/2
+ area(x+s*(u*Math.cos(a)+v*Math.sin(a)),y*s,z+s*(v*Math.cos(a)-u*Math.sin(a)),w*s,h*s,i,color)
+ lights.at(-1).rotateZ(a)
+ }
  if(name==='kitchen'){
- for(let d of [-2.1,2.1])area(x-2.05,6.06,z+d,1.15,1.15,7,0xffdfae)
- area(x+5.95,4.84,z,1,9,2,0xffe4bf)}
- if(name==='dining')area(x,5.75,z,1,1,6,0xffe3c5)}
+ for(let d of [-2.1,2.1])localArea(-2.05,6.06,d,1.15,1.15,7,0xffdfae)
+ localArea(5.95,4.84,0,1,9,2,0xffe4bf)}
+ if(name==='dining')localArea(0,5.75,0,1,1,6,0xffe3c5)}
  let [,x,z,a,b,l,t,r,u]=here();area((l+r)/2,plan().height-.16,(t+u)/2,(r-l)*.58,(u-t)*.55,2.95,0xfff3e6)
  }
  cam.updateMatrixWorld();tracer.setScene(scene,cam)
@@ -837,14 +1026,12 @@ function onkeydownCapture(){addEventListener('keydown',e=>{if(document.body.clas
 click('shot',()=>{
  if(mode===2)return toast('Enter a room or open Dollhouse for a snapshot')
  modal('Capture view','<button class="row" id="quick">Download current view '+icon(Download)+'</button>'+(mode===0?'<button class="row" id="quality">Render photo '+icon(Camera)+'</button><p>Photo mode uses GPU path tracing. The image sharpens over time as light bounces and reflections accumulate. Save at any point or wait for 256 samples.</p>':''))
- click('quick',()=>{close()
-  // Center the same view as photo mode, without the studio's framing offset.
-  const view={...camera.view}
-  camera.clearViewOffset()
-  composer.render()
-  download(here()[0]+'.png',canvas.toDataURL())
-  camera.view=view
-  camera.updateProjectionMatrix()
-  draw()})
+ click('quick',()=>{
+ close()
+ const view={...camera.view}
+ camera.clearViewOffset()
+ try{renderScene();download((mode?'Dollhouse':here()[0])+'.png',canvas.toDataURL())}
+ finally{camera.view=view;camera.updateProjectionMatrix();draw()}
+ })
  if(!mode)click('quality',()=>{close();photoMode()})})
 $('shot').title='Capture view or render photo'

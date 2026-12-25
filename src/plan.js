@@ -1,3 +1,4 @@
+import {bathItems} from './review.js'
 // Plan coordinates and the scale bar share the same SVG units (feet).
 export function bounds(floor){
  const extents=[...floor.slabs]
@@ -6,28 +7,29 @@ export function bounds(floor){
          Math.max(...extents.map(r=>r[2])),Math.max(...extents.map(r=>r[3]))]
 }
 
-function wallPath([x,z,a,b,gaps=[],h,tag,thickness=.375,base]){
+export function wallPlan([x,z,a,b,gaps=[],,tag,thickness=.375,base]){
  if(base||tag==='clerestory')return ''
  const length=Math.hypot(a-x,b-z)
- const lines=[]
- function line(l,r,width=thickness,color='#374d45'){
- if(r>l)lines.push(`<path d="M${l} 0H${r}" stroke="${color}" stroke-width="${width}"/>`)
+ const angle=Math.atan2(b-z,a-x)*180/Math.PI
+ const line=(l,r,width=thickness)=>'<path stroke-width="'+width+'" d="M'+l+' 0H'+r+'"/>'
+ let result='',last=0
+ const openings=gaps.map(([p,w,s,type])=>{
+  const mid=x===a?(p-z)*Math.sign(b-z):z===b?(p-x)*Math.sign(a-x):p
+  return [mid-w/2,mid+w/2,s,type]
+ }).sort(([l],[r])=>l-r)
+ for(const [l,r,s,type] of openings){
+  if(l>last)result+=line(last,l)
+  if(s||type)result+=line(l,r,.08)
+  last=r
  }
- let start=0
- for(let [p,w,s,kind] of gaps){
- const mid=p-(x===a?z:z===b?x:0)
- line(start,mid-w/2)
- if(s||kind)line(mid-w/2,mid+w/2,.15,'#7e9e9d')
- start=mid+w/2
- }
- line(start,length)
- return `<g pointer-events="none" transform="translate(${x} ${z}) rotate(${Math.atan2(b-z,a-x)*180/Math.PI})">${lines.join('')}</g>`
+ if(last<length)result+=line(last,length)
+ return '<g pointer-events="none" transform="translate('+x+' '+z+') rotate('+angle+')" stroke="#40574e">'+result+'</g>'
 }
-
 export function mapSVG(floor,selected,esc){
  const [l,t,r,u]=bounds(floor)
  const slabs=floor.slabs.map(([x,z,a,b,k])=>
  `<rect x="${x}" y="${z}" width="${a-x}" height="${b-z}" fill="${k==='Concrete'?'#e2ded4':'#fffefa'}"/>`)
+ const items=(floor.items||[]).filter(([k])=>k!=='stairs'||!floor.stairOutline).map(itemPlan).join('')
  const rooms=floor.rooms.map(([name,,,,,x,z,a,b,size],index)=>{
  const font=Math.min(1.38,(a-x)*1.62/name.length,(b-z)*.43)
  const label=size?Math.min(1.03,(a-x)*1.7/size.length,(b-z)*.34):0
@@ -35,7 +37,7 @@ export function mapSVG(floor,selected,esc){
  const outline=floor.outlines?.[name]
  const shape=outline?`polygon points="${outline.map(([px,py])=>Number(px)+','+Number(py)).join(' ')}"`:`rect x="${x}" y="${z}" width="${a-x}" height="${b-z}"`
  return `<g data-room="${index}" tabindex="0" role="button" aria-label="${esc(name)}">
- <${shape} fill="${index===selected?'#cddfd3':'transparent'}"/>
+ <${shape} fill-opacity=".54" fill="${index===selected?'#cddfd3':'transparent'}"/>
  <text x="${cx}" y="${cy+font*.33-label*.62}" font-size="${font}" font-weight="800">${esc(name)}</text>
  ${size?`<text x="${cx}" y="${cy+label*.98}" font-size="${label}" fill="#48625a">${esc(size)}</text>`:''}</g>`
  })
@@ -43,7 +45,29 @@ export function mapSVG(floor,selected,esc){
  const stairs=floor.stairOutline?`<path d="M${x} ${z}H${a}V${end}H${a-(b-z)}V${b}H${x}Z" fill="#efebe1" stroke="#acaba1" stroke-width=".1"/>
  ${Array.from({length:Math.min(13,Math.floor(a-x))},(_,i)=>`<path d="M${x+i} ${z}V${b}" stroke="#c8c7bb" stroke-width=".1"/>`).join('')}`:''
  return `<svg viewBox="${l-2} ${t-1} ${r-l+4} ${u-t+7}" text-anchor="middle" fill="#253f36">
- ${slabs.join('')}${stairs}${rooms.join('')}${floor.walls.map(wallPath).join('')}
+ ${slabs.join('')}${stairs}<g pointer-events="none" stroke="#95a79d" stroke-width=".09" fill="#e9ede6">${items}</g>${rooms.join('')}${floor.walls.map(wallPlan).join('')}
  <path d="M${l} ${u+2}v1h10v-1m-5 0v1" fill="none" stroke="#374d45" stroke-width=".18"/>
  <text x="${l+5}" y="${u+4.7}" font-size="1.25">10 ft</text></svg>`
+}
+function rect(x,z,w,d,r=.12){
+ return '<rect x="'+(x-w/2)+'" y="'+(z-d/2)+'" width="'+w+'" height="'+d+'" rx="'+r+'"/>'
+}
+const symbols={
+ vanity:rect(0,0,2.89,1.94)+rect(0,.13,1.8,1.1,.55),
+ toilet:rect(0,-.86,1.44,.65)+rect(0,.1,1.38,1.87,.7),
+ shower:rect(0,0,3.3,4.8)+'<path d="M-1.6 -2.4L1.6 2.4M-1.6 2.4L1.6 -2.4"/>',
+ tub:rect(0,0,3.12,4.76)+rect(0,0,2.63,4.3,.43),
+ freestandingTub:rect(0,0,3,5.7,1.5)+rect(0,0,2.5,5.2,1.25),
+ laundry:rect(-1.4,0,2.7,2.73)+rect(1.4,0,2.7,2.73),
+ kitchen:rect(-1.85,0,5.07,8.9)+rect(-.75,.55,1.65,2.25)+rect(6,0,2.3,14),
+ bed:rect(0,0,5.8,7)+rect(-1.4,-2.4,2.5,1.56)+rect(1.4,-2.4,2.5,1.56),
+ desk:rect(0,0,7,2.65),bench:rect(0,0,6.9,1.75),dining:rect(0,0,7.7,3.45),
+ living:rect(0,5,9,3.1)+rect(-6,0,3.1,9)+rect(0,0,4.2,4.2,2.1)+rect(0,-9.6,6.1,1.52),
+ stairs:rect(6.93,0,13.86,3.24)+Array.from({length:17},(_,i)=>'<path d="M'+(i*.758)+' -1.62v3.24"/>').join('')
+}
+symbols.bathtub=symbols.tub
+symbols.bath=bathItems.map(itemPlan).join('')
+export function itemPlan([kind,x,z,r=0,s=1]){
+ if(!Object.hasOwn(symbols,kind))return ''
+ return '<g transform="translate('+x+' '+z+') rotate('+(-r*90)+') scale('+s+')">'+symbols[kind]+'</g>'
 }
