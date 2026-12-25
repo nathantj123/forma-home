@@ -85,13 +85,27 @@ function segment(id,labels,index,fn){
 function change(m=mode,l=level,r=room){
  level=l
  room=r;mode=m;floors();$('picker').hidden=true
- document.body.classList.toggle('flat',m===2)
+ $('reference')?.remove();document.body.classList.toggle('flat',m===2)
  studio(m!==2&&!mobile())
  segment('modes',[['Walkthrough',Footprints],['Dollhouse',Box],['Floor plan',Map]],mode,i=>change(i))
  html('room',icon(MapPin)+esc(mode?'Rooms':here()[0])+'<span>Floor '+(level+1)+'</span>'+icon(ChevronDown,16))
  if(m===2)floorPlan()
  position();tools()}
 function floorPlan(){
+ const drawing=home.drawings?.[level]
+ if(drawing&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(drawing)){
+ const button=document.createElement('button')
+ button.id='reference';button.className='card';button.innerHTML=icon(Map)+'Original drawing'
+ button.onclick=()=>{
+ modal('Original drawing · Floor '+(level+1),'<div id="paper"><img alt="Dimensioned floor plan"></div>')
+ const img=$('paper').firstChild;img.src=drawing
+ img.onclick=e=>{
+ const x=e.offsetX/img.clientWidth,y=e.offsetY/img.clientHeight
+ img.classList.toggle('large')
+ $('paper').scrollTo(img.clientWidth*x-$('paper').clientWidth/2,img.clientHeight*y-$('paper').clientHeight/2)}
+ }
+ document.querySelector('main').append(button)
+ }
  let s=plan().slabs,l=Math.min(...s.map(r=>r[0])),r=Math.max(...s.map(r=>r[2])),t=Math.min(...s.map(r=>r[1])),u=Math.max(...s.map(r=>r[3]))
  html('plan','<svg viewBox="'+[l-3,t-6,r-l+6,u-t+13].join(' ')+'">'+s.map(([x,z,a,b])=>'<rect x="'+x+'" y="'+z+'" width="'+(a-x)+'" height="'+(b-z)+'" fill="#fffefa"/>').join('')+plan().rooms.map(([name,,,,,x,z,a,b])=>'<g><rect x="'+x+'" y="'+z+'" width="'+(a-x)+'" height="'+(b-z)+'" fill="'+(name===here()[0]?'#c7d6c9':'transparent')+'"/><text text-anchor="middle" font-weight="700" font-size="'+Math.min(1.18,(a-x)*1.65/name.length)+'" x="'+(x+a)/2+'" y="'+(z+b)/2+'">'+esc(name)+'</text></g>').join('')+plan().walls.map(([x,z,a,b])=>'<path d="M'+x+' '+z+'L'+a+' '+b+'" stroke="#425149" stroke-width=".32"/>').join('')+'</svg>')
  document.querySelectorAll('#plan g').forEach((o,i)=>o.onclick=()=>change(0,level,i))}
@@ -193,7 +207,6 @@ $('photo').onchange=async e=>{
  c.onclick=e=>{let rgb=ctx.getImageData(e.offsetX*c.width/c.clientWidth,e.offsetY*c.height/c.clientHeight,1,1).data;custom('#'+Array.from(rgb.slice(0,3)).map(n=>n.toString(16).padStart(2,'0')).join(''));close()}
  }catch{toast('Choose a readable image file')}}
 function download(name,url){let a=document.createElement('a');a.href=url;a.download=name;a.click()}
-click('shot',()=>{if(mode===2)return toast('Choose Walkthrough or Dollhouse for a snapshot');composer.render();download(here()[0]+'.png',canvas.toDataURL())})
 click('save',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify({...home,design})],{type:'application/json'}));download(home.name+'.forma',url);setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Design exported to your device')})
 click('project',()=>{if(home===demo)return $('file').click();modal('Projects','<button class="row" id="load">Open local .forma file '+icon(Upload)+'</button><button class="row" id="demo">Sample studio '+icon(Box)+'</button><p>Plans and inspiration photos stay on this device. Finish changes are saved in this browser. Save design downloads a copy with the layout and finishes.</p>');click('load',()=>$('file').click());click('demo',()=>{close();init(demo)})})
 function init(data){
