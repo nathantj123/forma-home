@@ -9,10 +9,10 @@
 </header>
 <main><div id="scene"></div><button id="room" class="card"></button><div id="picker" class="card" hidden></div>
 <button id="openStudio" class="card" hidden></button>
-<aside class="card"><div class="heading"><strong>Design studio</strong><button title="Hide studio" id="hide"></button></div>
+<aside class="card" aria-label="Design studio"><div class="heading"><strong>Design studio</strong><button id="review" title="Review home selections"></button><button title="Hide studio" id="hide"></button></div>
 <div class="seg" id="tabs"></div><div id="inside"></div></aside>
-<div id="tools" class="card"></div><div id="plan"></div><div id="toast" hidden></div>
+<div id="tools" class="card"></div><div id="plan"></div><div id="hover" hidden></div><div id="toast" role="status" hidden></div>
 </main>
-<dialog><div class="heading"><strong id="title"></strong><button id="close"></button></div><div id="modal"></div></dialog>
+<dialog aria-labelledby="title"><div class="heading"><strong id="title"></strong><button id="close" aria-label="Close"></button></div><div id="modal"></div></dialog>
 <input type="file" id="file" accept=".json,.forma" hidden><input type="file" id="photo" accept="image/*" hidden>
 <script type="module" src="app.js"></script></body></html>
