@@ -1,3 +1,4 @@
+import * as THREE from "three"
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {TextureLoader,Texture,Box3} from 'three'
@@ -113,4 +114,36 @@ test('stairs follow a rotated and scaled flight between adjacent floors',()=>{
  assert.ok(Math.abs(stairAt(floors,1,10,16.78).progress-.5)<.001)
  assert.equal(stairAt(floors,2,10,13.5).base,1)
  assert.equal(stairAt(floors,2,10,13.5).progress,1)
+})
+
+test('the island seating side is one continuous panel without permanent ribs',()=>{
+ const {root,mats}=render(single('kitchen',10))
+ const pos=root.children.find(o=>o.material===mats.Island).geometry.attributes.position
+ const outer=[]
+ for(let i=0;i<pos.count;i++)if(pos.getX(i)<-3.41)outer.push(pos.getZ(i))
+ assert.equal(new Set(outer).size,2)
+ assert.ok(Math.max(...outer)-Math.min(...outer)>8.5)
+})
+
+test('reed relief and texture clear when switching to solid and veneer',()=>{
+ for(const name of Object.keys(options)){
+  const m=new THREE.MeshStandardMaterial()
+  finish(m,'Custom|#b7a88e|reed',()=>{},{repeat:2})
+  assert.ok(m.map&&m.bumpMap===m.map&&m.bumpScale>0,name)
+  finish(m,'Custom|#b7a88e|',()=>{},{relief:.7})
+  assert.equal(m.map,null,name)
+  assert.equal(m.bumpMap,null,name)
+  assert.equal(m.bumpScale,0,name)
+  finish(m,'Custom|#b7a88e|wood',()=>{})
+  assert.match(m.map.name,/white_oak_veneer/,name)
+  assert.equal(m.bumpMap,null,name)
+ }
+})
+
+test('kitchen finishes are isolated from furniture and laundry in other rooms',()=>{
+ for(const [kind,key] of [['bed','Bed frame'],['living','Coffee table'],['desk','Office desk'],['bench','Mudroom bench'],['laundry','Laundry cabinets']]){
+  const {mats}=render(single(kind,10))
+  assert.ok(mats[key],key)
+  assert.ok(!mats.Island&&!mats.Cabinetry,kind)
+ }
 })

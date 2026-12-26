@@ -36,3 +36,15 @@ test('every style is available and custom selections stay in the compact palette
     }
   }
 })
+
+test('older projects keep finishes and adjustments when furniture becomes independent',async()=>{
+ const {restoreSurfaces,defaults}=await import('../src/build.js')
+ const old={Island:'Custom|#876543|wood',settings:{Island:{repeat:2}}}
+ const out=restoreSurfaces({...defaults(),...structuredClone(old)},old)
+ assert.equal(out['Coffee table'],old.Island)
+ assert.deepEqual(out.settings['Bed frame'],old.settings.Island)
+ out.settings.Island.repeat=3
+ assert.equal(out.settings['Bed frame'].repeat,2)
+ out.Island='Custom|#fedcba|reed'
+ assert.equal(restoreSurfaces({...out},out)['Coffee table'],old.Island)
+})

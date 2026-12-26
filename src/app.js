@@ -17,7 +17,7 @@ import {SMAAPass} from 'three/addons/postprocessing/SMAAPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {N8AOPass} from 'n8ao'
 import {Undo2,Redo2,Camera,Download,Footprints,Box,Map,ChevronDown,X,SlidersHorizontal,Plus,Minus,RotateCcw,Maximize,HelpCircle,Upload,ListChecks,Paintbrush,MapPin,Check,ChevronRight,ImagePlus,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Sun} from 'lucide'
-import {textures,options,fixtureChoices,defaults,build,finish} from './build'
+import {restoreSurfaces,defaultRelief,textures,options,fixtureChoices,defaults,build,finish} from './build'
 import {families,styleNames,parseFinish,composeFinish,suggestedStyles,surfaceColors,colorGroups,suggestedColors,relatedFixture} from './finishes'
 import demo from './demo'
 const $=id=>document.getElementById(id),html=(id,h)=>$(id).innerHTML=h,click=(id,f)=>$(id).onclick=f
@@ -559,7 +559,7 @@ function settingsPanel(style){
   ['roughness','Roughness',.05,1,.05,material?.roughness??.75],
   ['repeat','Pattern repeats',.25,6,.25,1],
   ['angle','Rotation',0,360,15,0],
-  ['relief','Surface relief',0,1,.05,0]
+  ['relief','Surface relief',0,1,.05,defaultRelief(style)]
  ].filter(([k])=>style||k==='roughness')
  html('sliders',controls.map(([k,name,min,max,step,def])=>{
   const value=settings[k]??def
@@ -859,7 +859,7 @@ function normalize(styles={}){
  out.settings[k]={}
  for(let [name,min,max] of [['angle',0,360],['repeat',.25,6],['roughness',.05,1],['relief',0,1]])if(Number.isFinite(config?.[name]))out.settings[k][name]=T.MathUtils.clamp(config[name],min,max)
  }}
- return out
+ return restoreSurfaces(out,styles)
 }
 import {connect} from './sync'
 let cloud
