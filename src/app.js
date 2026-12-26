@@ -4,7 +4,7 @@ import {projectKey,saveProject,savedProject,listProjects,recentProject} from './
 import {roomAt,stairAt,review as reviewRooms,controlsFor,primarySurface} from './review'
 import {ScanEye} from 'lucide'
 import {Reflector} from 'three/addons/objects/Reflector.js'
-import {obstacles,clearFloor} from './walk.js'
+import {obstacles,clearFloor,kitchenParts} from './walk.js'
 let barriers=[]
 import {walkingHeight} from './stairs'
 import {asset} from './assets.js'
@@ -17,7 +17,7 @@ import {SMAAPass} from 'three/addons/postprocessing/SMAAPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {N8AOPass} from 'n8ao'
 import {Undo2,Redo2,Camera,Download,Footprints,Box,Map,ChevronDown,X,SlidersHorizontal,Plus,Minus,RotateCcw,Maximize,HelpCircle,Upload,ListChecks,Paintbrush,MapPin,Check,ChevronRight,ImagePlus,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Sun} from 'lucide'
-import {restoreSurfaces,defaultRelief,textures,options,fixtureChoices,defaults,build,finish} from './build'
+import {detailNames,defaultAngle,restoreSurfaces,defaultRelief,textures,options,fixtureChoices,defaults,build,finish} from './build'
 import {families,styleNames,parseFinish,composeFinish,suggestedStyles,surfaceColors,colorGroups,suggestedColors,relatedFixture} from './finishes'
 import demo from './demo'
 const $=id=>document.getElementById(id),html=(id,h)=>$(id).innerHTML=h,click=(id,f)=>$(id).onclick=f
@@ -284,7 +284,7 @@ function tools(){
  for(let t of [...(!mode?[[ArrowLeft,'Step left',()=>move(0,-1)],[ArrowUp,'Forward',()=>move(1,0)],[ArrowDown,'Back',()=>move(-1,0)],[ArrowRight,'Step right',()=>move(0,1)],null]:[]),[Minus,'Zoom out',()=>zoom(-1)],[Plus,'Zoom in',()=>zoom(1)],null,[RotateCcw,'Reset view',position],[Maximize,'Full screen',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()],[HelpCircle,'Controls',()=>modal('Explore your space','<p>Drag to look around. Use W A S D, arrow keys, or the on-screen arrows to move. Scroll to zoom. Follow open doorways and walk up or down the stairs between floors.</p><p>Click a surface, choose a style, then pick a color. Matching surfaces update throughout the home. Click a wall for one face, or select Walls to paint all unaccented walls. Choose a room from the upper left to jump to another view or floor.</p><p>In Dollhouse, use All floors to compare stories at the same scale. Select a floor to inspect it, drag to orbit and right-drag to pan. Select a labeled room on the floor plan to enter it.</p>')]]){
  if(!t){$('tools').append(document.createElement('i'));continue}
  const el=document.createElement('button');el.title=t[1];el.innerHTML=icon(t[0],19);el.onclick=t[2];$('tools').append(el)}}
-const fixtureHit={'#30302b':'Pendants','#d3b791':'Pendants','#edeff1':'Mirror','#655b4e':'Upper panels','#a49c8e':'Upper panels'}
+const fixtureHit={'#edeff1':'Mirror'}
 const ray=new T.Raycaster()
 function pick(e){
  // Room jumps can be followed by a tap before the next animation frame.
@@ -292,7 +292,7 @@ function pick(e){
  scene.updateMatrixWorld()
  const b=canvas.getBoundingClientRect()
  ray.setFromCamera({x:(e.clientX-b.left)/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},camera)
- return ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible&&h.object.material.name!=='Glass')
+ return ray.intersectObjects(models.filter(m=>m.root.visible).map(m=>m.root)).find(h=>h.object.parent.visible&&h.object.material.name!=='Shower glass')
 }
 let drag,keys=new Set(),lastTime,hoverTimer
 function hideHint(){clearTimeout(hoverTimer);$('hover').hidden=true}
@@ -428,9 +428,10 @@ function adjust(patch){
  if(inherited())edit({settings,accents:{...design.accents,[selectedFace]:design.Walls}})
  else set('settings',settings)
 }
-function sample(style,color){
+function sample(style,color,surface=target){
  const image=style?'background-image:url('+asset(textures[style]+'.jpg')+')':''
- return '<span class="sample" style="background-color:'+color+';'+image+'"></span>'
+ const horizontal=surface==='Island'&&style==='wood'&&(design.settings?.Island?.angle??90)===90
+ return '<span class="sample" style="background-color:'+color+';'+image+(horizontal?';background-size:0 0':'')+'">'+(horizontal?'<i style="background-color:'+color+';'+image+'"></i>':'')+'</span>'
 }
 function styleLabel(surface,style){
  if(style==='plaster'&&['Stool fabric','Rugs','Accent pillows','Upholstery'].includes(surface))return 'Fine texture'
@@ -451,9 +452,7 @@ function bindChoices(container){
   button.onclick=()=>{
    if(container===$('modal'))close()
    updateFinish({...button.dataset})
-   if(button.hasAttribute('data-style')&&mobile()){
-    $('inside').querySelector('.colors').scrollIntoView({block:'nearest'})
-   }
+   if(button.hasAttribute('data-style')&&mobile())$('inside').scrollTop=0
   }
  })
 }
@@ -502,6 +501,33 @@ function chooseSurface(k){
 function stepTitle(n,title,id,action){
  return '<div class="stepTitle line"><h3><span>'+n+'</span>'+title+'</h3><button class="browse" id="'+id+'">'+action+icon(ChevronRight,15)+'</button></div>'
 }
+const decorative=new Set(Object.values(detailNames))
+function surfaceMenu(list){
+ const groups=[['Finishes',list.filter(k=>!decorative.has(k))],['Details',list.filter(k=>decorative.has(k))]]
+ const option=k=>'<option value="'+esc(k)+'" '+(k===target?'selected':'')+'>'+esc(k==='Island'?'Island base':k)+'</option>'
+ return '<div class="select"><select id="surface">'+groups.filter(([,keys])=>keys.length).map(([name,keys])=>'<optgroup label="'+name+'">'+keys.map(option).join('')+'</optgroup>').join('')+'</select>'+icon(ChevronDown,17)+'</div>'
+}
+function viewBase(){
+ const item=plan().items.find(([k])=>k==='kitchen')
+ if(!item)return
+ if(mode)change(0)
+ const [,x,z,r=0,s=1]=item
+ const [cx,cz,width,depth]=kitchenParts(plan()).island
+ const a=r*Math.PI/2
+ const world=(u,v)=>[x+s*(u*Math.cos(a)+v*Math.sin(a)),z+s*(v*Math.cos(a)-u*Math.sin(a))]
+ const faceX=cx-width*1.55/5.07
+ const aim=world(faceX,cz+depth*.15)
+ for(const gap of [5,4,3.2,6]){
+  const eye=world(faceX-gap,cz+depth*.15)
+  if(!clearAt(...eye))continue
+  position([...eye,...aim])
+  pitch=Math.atan2(1.55*s-5.1,gap*s)
+  face()
+  return
+ }
+ toast('No clear view from the seating side')
+}
+const kitchenPartsUI=['Island','Island top','Cabinetry']
 function finishesPanel(){
  const list=surfaces()
  if(!list.length){html('inside','<p>This home has no editable surfaces.</p>');return}
@@ -511,19 +537,24 @@ function finishesPanel(){
  const {name,list:palette}=suggestedColors(target,color)
  const fixture=relatedFixture[target]
  const metal=!style&&['Hardware','Drawer hardware','Vanity hardware','Appliances','Faucet finish','Pendant finish','Shower fittings','Laundry appliances','Door hardware','Stair railing','Sink finish'].includes(target)
- const scope=wall()?'Floor '+(level+1)+' · Wall '+(+selectedFace.split('-')[1]+1)+' · Side '+(+selectedFace.split('-')[2]+1)+' only':target==='Walls'?'All walls except accents':'Throughout the home'
+ const kitchen=reports[level].rooms[room].items.some(i=>i.kind==='kitchen')
+ const scope=target==='Island'?'Base, seating side and fronts':target==='Island top'?'Worktop and waterfall ends':wall()?'Floor '+(level+1)+' · Wall '+(+selectedFace.split('-')[1]+1)+' · Side '+(+selectedFace.split('-')[2]+1)+' only':target==='Walls'?'All walls except accents':'Throughout the home'
  const sheen=adjustments().roughness??models.find(m=>m.mats[target])?.mats[target].roughness
  html('inside',
-  '<div class="surfaceRow">'+sample(style,color)+dropdown('surface',list,list.indexOf(target))+'<small>'+scope+'</small></div>'+
+  '<div class="surfaceRow">'+sample(style,color)+surfaceMenu(list)+'<small>'+scope+'</small></div>'+
+  (kitchen?'<div class="seg" id="parts" aria-label="Kitchen surfaces"></div>':'')+
   (wall()||target==='Walls'?'<div id="wallScope" class="line">'+(wall()?'<button id="allWalls">Edit all walls</button><button id="clearAccent" '+(inherited()?'disabled':'')+'>Remove accent '+icon(RotateCcw,14)+'</button>':'<small>Click a wall in the room to edit just that face.</small>')+'</div>':'')+
+  (target==='Island'&&plan().items.some(([k])=>k==='kitchen')?'<button id="viewBase" class="outline">'+icon(ScanEye,17)+'View island base</button>':'')+
   stepTitle(1,'Style','styles','All styles')+
   (fixture&&hasFixture(fixture)?fixtureSelect(fixture):'')+
   (metal?'<div class="seg" id="sheen"></div>':styleGrid(suggestedStyles(target,style),current))+
+  (target==='Island'?'<button class="outline" id="plainBase" '+(!style?'disabled':'')+'>'+(style?'Remove texture · keep color':'Smooth base · no texture')+'</button>':'')+
   '<section class="colorStep">'+stepTitle(2,'Color','palette','All colors')+
   swatches(palette,color)+
   '<form class="customColor"><input type="color" id="custom" title="Pick a custom color" aria-label="Pick a custom color" value="'+color+'"><label for="hex">'+name+'</label><input id="hex" aria-label="Hex color" spellcheck="false" maxlength="7" value="'+color.toUpperCase()+'"><button id="applyHex" title="Apply hex color" type="submit" hidden>'+icon(Check,17)+'</button></form>'+
   '<button id="inspire">'+icon(ImagePlus,17)+'Match from an image</button></section>'+
   '<details class="editor"><summary>'+icon(SlidersHorizontal,16)+'Finish adjustments'+icon(ChevronDown,15)+'</summary><div id="sliders"></div></details>')
+ if(kitchen)segment('parts',[['Island base'],['Island top'],['Cabinets']],kitchenPartsUI.indexOf(target),i=>chooseSurface(kitchenPartsUI[i]))
  $('surface').setAttribute('aria-label','Surface')
  $('surface').onchange=e=>chooseSurface(e.target.value)
  if(wall()){
@@ -535,6 +566,8 @@ function finishesPanel(){
   segment('sheen',[['Polished'],['Satin'],['Matte']],sheen<.2?0:sheen<.6?1:2,i=>adjust({roughness:values[i]}))
  }
  bindFixtures()
+ if($('viewBase'))click('viewBase',viewBase)
+ if($('plainBase'))click('plainBase',()=>updateFinish({style:''}))
  bindChoices($('inside'))
  click('styles',browseStyles)
  click('palette',browseColors)
@@ -558,7 +591,7 @@ function settingsPanel(style){
  const controls=[
   ['roughness','Roughness',.05,1,.05,material?.roughness??.75],
   ['repeat','Pattern repeats',.25,6,.25,1],
-  ['angle','Rotation',0,360,15,0],
+  ['angle','Rotation',0,360,15,defaultAngle(target,style)],
   ['relief','Surface relief',0,1,.05,defaultRelief(style)]
  ].filter(([k])=>style||k==='roughness')
  html('sliders',controls.map(([k,name,min,max,step,def])=>{
@@ -683,13 +716,13 @@ function review(){
  const finishes=[...surfaces(),...faces].map(key=>{
   const accent=faces.includes(key)
   const [floor,index,side]=key.split('-')
-  const title=accent?'Floor '+(+floor+1)+' · Wall '+(+index+1)+' · Side '+(+side+1):key
+  const title=key==='Island'?'Island base':accent?'Floor '+(+floor+1)+' · Wall '+(+index+1)+' · Side '+(+side+1):key
   const {color,style}=parseFinish(accent?design.accents[key]:design[key])
   const {name}=suggestedColors(accent?'Accent wall':key,color)
   const detail=[styleLabel(key,style),name,color.toUpperCase()].join(' · ')
   const special=Object.entries(design.settings?.[accent?'accent:'+key:key]||{}).filter(([k])=>style||k==='roughness').map(([k,v])=>k+' '+v).join(' · ')
   lines.push([title,detail,special].filter(Boolean).join(' — '))
-  return '<button class="row selection" data-key="'+key+'">'+sample(style,color)+'<span><b>'+title+'</b><small>'+detail+'</small>'+(special?'<small>'+special+'</small>':'')+'</span>'+icon(ChevronRight,16)+'</button>'
+  return '<button class="row selection" data-key="'+key+'">'+sample(style,color,key)+'<span><b>'+title+'</b><small>'+detail+'</small>'+(special?'<small>'+special+'</small>':'')+'</span>'+icon(ChevronRight,16)+'</button>'
  }).join('')
  lines.push('','Fixtures')
  const fixtures=Object.keys(fixtureChoices).filter(hasFixture).map(k=>{

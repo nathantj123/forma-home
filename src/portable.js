@@ -18,6 +18,7 @@ export function packageHome(project,html,css,js,assets){
   if(stop===-1)throw Error('Incomplete viewer')
   return html.slice(0,start+marker.length)+data+html.slice(stop)
  }
+ html=html.replace(/(href="style\.css|src="app\.js)\?v=[a-zA-Z0-9.-]+"/g,'$1"')
  const sheet='<link rel="stylesheet" href="style.css">'
  const script='<script type="module" src="app.js"></script>'
  if(!html.includes(sheet)||!html.includes(script)||!assets?.['font.woff2']||!js||!css)

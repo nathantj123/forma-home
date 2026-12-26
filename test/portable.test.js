@@ -36,3 +36,10 @@ test('open existing backups and legacy offline files without evaluating scripts'
  assert.throws(()=>readProject('<script>globalThis.formaProject=alert(0)</script>'))
  assert.throws(()=>packageHome(home,'incomplete'))
 })
+
+test('versioned viewer assets still produce a standalone project',()=>{
+ const tagged=shell.replace('style.css','style.css?v=rev3').replace('app.js','app.js?v=rev3')
+ const html=packageHome(home,tagged,'body{}','start()',{'font.woff2':'data:font/woff2;base64,eA=='})
+ assert.doesNotMatch(html,/\?v=rev3/)
+ assert.equal(readProject(html).name,home.name)
+})

@@ -284,3 +284,12 @@ aside.card,#picker{opacity:.999}
 #projectList{max-height:28vh;overflow:auto}
 #projectList button{overflow-wrap:anywhere;text-align:left}
 #offline{color:var(--green)}
+
+#parts{margin-top:9px;gap:2px}
+#parts button{padding:8px 2px;font-size:12px}
+#plainBase{width:100%;margin-top:9px;font-size:13px}
+#plainBase:disabled{color:#345649;background:#eff4ee;opacity:1}
+#viewBase{width:100%;margin-top:8px;font-size:13px}
+.sample:has(>i){overflow:hidden;position:relative}
+.sample>i{position:absolute;inset:-100%;background-size:33.333% auto;background-position:center;background-blend-mode:multiply;transform:rotate(90deg)}
+.surfaceRow .sample:has(>i){position:absolute}

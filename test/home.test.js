@@ -148,3 +148,25 @@ test('kitchen finishes are isolated from furniture and laundry in other rooms',(
   assert.ok(!mats.Island&&!mats.Cabinetry,kind)
  }
 })
+
+test('all physical finishes have switcher keys except lights and mirror reflections',()=>{
+ const kinds=['kitchen','dining','living','bed','desk','closet','shelves','laundry','art','bench','bath','tub','toilet','stairs']
+ for(const kind of kinds){
+  const {mats}=render(single(kind,10))
+  for(const k of Object.keys(mats))assert.ok(options[k]||['Light','#edeff1'].includes(k),kind+' '+k)
+ }
+})
+test('island veneer runs horizontally and solid clears both texture and relief',()=>{
+ const {mats}=render(single('kitchen',10))
+ const base=mats.Island
+ const top=mats['Island top'].map
+ assert.equal(base.map.rotation,Math.PI/2)
+ assert.equal(mats.Cabinetry.map.rotation,0)
+ finish(base,'Custom|#946345|reed',()=>{})
+ assert.equal(base.map.rotation,0)
+ assert.ok(base.bumpMap)
+ finish(base,'Custom|#946345|',()=>{})
+ assert.equal(base.map,null)
+ assert.equal(base.bumpMap,null)
+ assert.equal(mats['Island top'].map,top)
+})

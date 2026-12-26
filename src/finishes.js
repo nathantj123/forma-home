@@ -77,6 +77,7 @@ export function suggestedColors(surface, color) {
 }
 
 export const relatedFixture = {
+  'Smoked cabinet glass':'Upper panels','Light cabinet glass':'Upper panels','Pendant shade':'Pendants',
   Cabinetry:'Cabinet fronts', 'Office built-ins':'Cabinet fronts', 'Bar cabinet':'Cabinet fronts',
   'Island top':'Island edge', 'Sink finish':'Sink', 'Faucet finish':'Faucet',
   'Shower fittings':'Shower head', 'Laundry appliances':'Laundry style',
