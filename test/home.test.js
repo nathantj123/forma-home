@@ -9,9 +9,10 @@ import {wallPlan,itemPlan} from '../src/plan.js'
 import demo from '../src/demo.js'
 
 // Exercise real Three.js geometry and materials without a browser image loader.
-TextureLoader.prototype.load=function(url){
+TextureLoader.prototype.load=function(url,onLoad){
  const map=new Texture()
  map.name=url
+ onLoad?.(map)
  return map
 }
 const sample=demo.floors[0]

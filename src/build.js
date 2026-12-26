@@ -65,7 +65,31 @@ export const defaultRelief=type=>type==='reed'?.65:0
 const pulls=['Bar','Round knob','Square knob','Mushroom','T-bar','Cup pull','Edge pull','Ring','Push to open']
 export const fixtureChoices={Refrigerator:['French door','Side by side','Panel ready'],Cooktop:['Gas','Induction'],'Range hood style':['Plaster box','Chimney','Paneled'],Dishwasher:['Integrated','Exposed controls'],Sink:['Single bowl','Double bowl'],Pendants:['Dome','Globe','Cone','Brass dome'],Faucet:['Arched','Square'],'Cabinet handles':pulls,'Drawer pulls':pulls,'Vanity pulls':pulls,'Hardware size':['Standard','Small','Large'],'Cabinet fronts':['Flat','Shaker','Slim Shaker','Raised panel','Glass inset'],'Upper panels':['Smoked glass','Solid','Clear glass'],'Tub shape':['Oval','Soft rectangle'],Mirror:['Round','Rectangle'],'Basin style':['Vessel','Undermount'],'Shower head':['Rain','Square rain'],'Island edge':['Waterfall','Overhang'],'Stool style':['Upholstered','Backless'],'Laundry style':['Front load','Top load']}
 export const defaults=()=>Object.fromEntries([...Object.entries(options).map(([k,v])=>[k,v[0]]),...Object.keys(fixtureChoices).map(k=>[k,0]),['day',0],['brightness',100],['lamps',true]])
-const loader=new T.TextureLoader(),maps={}
+const loader=new T.TextureLoader(),maps={},waiting=new WeakMap()
+function requestTexture(type,apply,attempt=0){
+ const entry=maps[type]??={queue:new Set()}
+ if(entry.ready){apply?.(entry.ready);return}
+ if(apply)entry.queue.add(apply)
+ if(entry.loading)return
+ entry.loading=true
+ const url=asset(textures[type]+'.jpg')
+ loader.load(url,map=>{
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.anisotropy=8
+  map.colorSpace=T.SRGBColorSpace
+  entry.ready=map
+  for(const fn of entry.queue)fn(map)
+  entry.queue.clear()
+ },undefined,()=>{
+  entry.loading=false
+  if(attempt<2)setTimeout(()=>requestTexture(type,null,attempt+1),750*(attempt+1))
+  else{
+   delete maps[type]
+   for(const fn of entry.queue)fn(null)
+   entry.queue.clear()
+  }
+ })
+}
 export function finish(material,value,render,setting={},fabrics={}){
  const [,color,type]=value.split('|')
  material.color.set(color)
@@ -73,20 +97,45 @@ export function finish(material,value,render,setting={},fabrics={}){
  material.roughness=setting.roughness??material.userData.base
  const photo=fabrics[setting.photo]
  if(material.map?.userData.privateCopy)material.map.dispose()
- const map=photo?loader.load(photo,render):type&&Object.hasOwn(textures,type)?maps[type]??=load(type):null
- material.map=map
- if(map){
- if(photo){map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.userData.privateCopy=true}
- if(setting.repeat||setting.angle){
- const next=photo?map:map.clone()
- next.userData.privateCopy=true;next.repeat.setScalar(setting.repeat||1);next.center.set(.5,.5);next.rotation=(setting.angle||0)*Math.PI/180
- material.map=next
- }}
- const relief=setting.relief??defaultRelief(type)
- material.bumpMap=relief?material.map:null
- material.bumpScale=material.bumpMap?relief*.005:0
- function load(t){let map=loader.load(asset(textures[t]+'.jpg'),render);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=T.SRGBColorSpace;return map}
+ // Until the image is decoded, show the tint without an empty WebGL sampler.
+ waiting.get(material)?.()
+ material.map=material.bumpMap=null
+ material.bumpScale=0
  material.needsUpdate=true
+ if(!photo&&!Object.hasOwn(textures,type))return
+ let active=true
+ function cancel(){
+  active=false
+  waiting.delete(material)
+  material.removeEventListener('dispose',cancel)
+ }
+ function apply(map){
+  if(!active){if(photo)map?.dispose();return}
+  cancel()
+  if(!map)return
+  if(photo){
+   map.colorSpace=T.SRGBColorSpace
+   map.wrapS=map.wrapT=T.RepeatWrapping
+   map.userData.privateCopy=true
+  }
+  if(setting.repeat||setting.angle){
+   if(!photo)map=map.clone()
+   map.userData.privateCopy=true
+   map.repeat.setScalar(setting.repeat||1)
+   map.center.set(.5,.5)
+   map.rotation=(setting.angle||0)*Math.PI/180
+  }
+  material.map=map
+  const relief=setting.relief??defaultRelief(type)
+  material.bumpMap=relief?map:null
+  material.bumpScale=relief*.005
+  material.needsUpdate=true
+  render()
+ }
+ waiting.set(material,cancel)
+ material.addEventListener('dispose',cancel)
+ if(photo)loader.load(photo,apply,undefined,()=>apply(null))
+ else requestTexture(type,apply)
 }
 export function build(plan,design,walk,render,level=0,fabrics={}){
  const root=new T.Group(),mirrors=[],mats={},ceil=new T.Group(),batches=new Map(),stairBelow=new T.Group()
