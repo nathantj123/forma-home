@@ -4,7 +4,9 @@ import {projectKey,saveProject,savedProject,listProjects,recentProject} from './
 import {roomAt,stairAt,review as reviewRooms,controlsFor,primarySurface} from './review'
 import {ScanEye} from 'lucide'
 import {Reflector} from 'three/addons/objects/Reflector.js'
-import {stairHeight} from './stairs'
+import {obstacles,clearFloor} from './walk.js'
+let barriers=[]
+import {walkingHeight} from './stairs'
 import {asset} from './assets.js'
 import {bounds,mapSVG} from './plan'
 import * as T from 'three'
@@ -108,6 +110,7 @@ function layout(floor,index){
 }
 function rebuild(){
  const plans=home.floors.map(layout)
+ barriers=plans.map(obstacles)
  reports=plans.map(reviewRooms)
  for(let m of models){scene.remove(m.root);m.mirrors.forEach(o=>o.dispose());m.root.traverse(o=>o.geometry?.dispose());Object.values(m.mats).forEach(v=>{if(v.map?.userData.privateCopy)v.map.dispose();v.dispose()})}
  models=plans.map((p,i)=>build(p,design,!mode,draw,i))
@@ -234,24 +237,21 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#room'
 function clearAt(x,z){
  const shape=home.floors[0].stair
  if(shape&&home.floors.length>1){
- const y=stairHeight(shape,rise,x,z)
+ const y=walkingHeight(shape,rise,x,z,camera.position.y-5.1+level*rise)
  if(y!==null){
  const nearRail=z<shape.z+.22||x<shape.x+shape.run&&z>shape.z+shape.width-.22
- const nearReturn=x>shape.end-.22||z>shape.z+shape.width&&x<shape.x+shape.run+.22
+ const nearReturn=x>shape.end-.22||z>shape.z+shape.width&&x<(shape.returnX??shape.x+shape.run)+.22
  return !nearRail&&!nearReturn&&Math.abs(y-level*rise-(camera.position.y-5.1))<.5
  }
  if(Math.abs(camera.position.y-5.1)>.5)return false
  }
  if(!shape&&stairAt(home.floors,level,x,z))return true
- if(!plan().slabs.some(([l,t,r,b])=>x>=l&&x<=r&&z>=t&&z<=b))return false
- return !plan().walls.some(([l,t,r,b,gaps=[],h,tag,thickness,base])=>{
- if(base||tag==='clerestory')return false
- let dx=r-l,dz=b-t,m=dx*dx+dz*dz
- if(!m)return false
- const p=T.MathUtils.clamp(((x-l)*dx+(z-t)*dz)/m,0,1)
- if(Math.hypot(x-l-p*dx,z-t-p*dz)>.46)return false
- return !gaps.some(([a,w,s,type])=>!s&&(!type||type==='entry')&&Math.abs((dx&&dz?p*Math.sqrt(m):dx?x:z)-a)<w/2-.21)
- })
+ return clearFloor(plan(),barriers[level],x,z)
+}
+function shapeForWalk(){
+ const {x,y,z}=camera.position,shape=home.floors[0].stair
+ if(!shape||level!==0||walkingHeight(shape,rise,x,z,y-5.1)===null)return
+ return roomAt(plan(),shape.x+.05,shape.z+shape.width/2)
 }
 function move(f,r){
  const oldLevel=level,oldRoom=room
@@ -261,7 +261,7 @@ function move(f,r){
  if(clearAt(x,pos.z))pos.x=x
  if(clearAt(pos.x,z))pos.z=z
  const shape=home.floors[0].stair
- let y=shape?stairHeight(shape,rise,pos.x,pos.z):null
+ let y=shape?walkingHeight(shape,rise,pos.x,pos.z,pos.y-5.1+level*rise):null
  const flight=shape?null:stairAt(home.floors,level,pos.x,pos.z)
  if(flight)y=(flight.base+flight.progress)*rise
  if(y!==null&&home.floors.length>1){
@@ -270,7 +270,8 @@ function move(f,r){
  pos.y=5.1+y-level*rise
  }else pos.y=5.1
  }
- const j=roomAt(plan(),pos.x,pos.z)
+ const onFlight=shapeForWalk()
+ const j=onFlight ?? roomAt(plan(),pos.x,pos.z)
  if(j>=0)room=j
  if(oldRoom!==room||oldLevel!==level){
  roomChanged()
@@ -901,6 +902,8 @@ function validateProject(data){
 function init(data,asNew=false,stored=null){
  validateProject(data)
 
+ // Preserve existing edits when the same private project receives a revised drawing.
+ if((stored?.floors?.[0]?.revision||0)>(data.floors[0].revision||0))data=stored
  cloud?.stop();cloud=null;home=data
  if(asNew){home.copy=crypto.randomUUID();delete home.sync}
  cacheKey=projectKey(home)
@@ -923,6 +926,9 @@ $('file').onchange=async e=>{
   const incoming=readProject(await f.text())
   validateProject(incoming)
   const prior=await savedProject(incoming)
+  if(prior&&(incoming.floors[0].revision||0)>(prior.floors[0]?.revision||0)){
+   init(incoming,false,prior);close();toast('Updated layout and kept saved selections');return
+  }
   if(prior){
    modal('Saved project found','<p>Resume the complete version saved here or keep the imported file as a separate project.</p><button id="resume" class="row">Resume saved project</button><button id="separate" class="row">Import as independent copy</button>')
    click('resume',()=>{init(prior);close()})

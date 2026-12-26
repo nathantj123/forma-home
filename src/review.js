@@ -17,13 +17,13 @@ inventory.bath=bathItems.flatMap(([k])=>inventory[k])
 // oriented rectangles on both sets of axes. Touching edges are allowed.
 const sizes={tub:[3.12,4.76],bathtub:[3.12,4.76],shower:[3.3,4.8],
  freestandingTub:[3,5.7],vanity:[2.89,1.94],toilet:[1.49,2.37],laundry:[5.5,2.73]}
-function footprints([kind,x,z,r=0,s=1]){
+function footprints([kind,x,z,r=0,s=1,fit]){
  const a=r*Math.PI/2,c=Math.cos(a),t=Math.sin(a)
  const point=(u,v)=>[x+s*(u*c+v*t),z+s*(v*c-u*t)]
  if(kind==='bath')return bathItems.flatMap(([k,u,v,q=0])=>footprints([k,...point(u,v),q+r,s]))
  if(!Object.hasOwn(sizes,kind))return []
  const [w,d]=sizes[kind]
- const corners=[-1,1].flatMap(i=>[-1,1].map(j=>point(w*i/2,d*j/2)))
+ const corners=[-1,1].flatMap(i=>[-1,1].map(j=>point(w*i*(fit?.x??1)/2,d*j*(fit?.z??1)/2)))
  return [{name:inventory[kind][0],corners,axes:[[c,-t],[t,c]]}]
 }
 function overlap(a,b){
